@@ -46,5 +46,25 @@
 ## 개인정보 주의
 
 고객 이름·주소·전화번호·운송장번호를 다룬다.
-- **이 저장소는 비공개(private)로 유지**하고, 실제 고객 데이터는 절대 커밋하지 않는다.
-- API 키는 `.env`로만 관리 (`.env`는 `.gitignore`에 포함).
+- 이 저장소는 함께 작업할 사람을 위해 **공개**로 둔다. 그래서 **실제 고객 데이터는 절대 커밋하지 않는다** (테스트는 가짜 이름·주소로).
+- API 키는 코드에 넣지 않고 `.env` 또는 Vercel 환경 변수로만 관리 (`.env`는 `.gitignore`에 포함).
+
+## 지금 들어 있는 것 (1단계 뼈대)
+
+빌드 도구 없이 바로 돌아가는 PWA (HTML + JS 모듈).
+
+| 파일 | 내용 |
+|---|---|
+| `index.html`, `css/app.css` | 화면: 배송 예정 · 배송 기록 · 월 정산 · 단가 설정 |
+| `js/app.js` | 화면 동작 (같은 이름+주소 묶기, 순서 ▲▼, 연락 상태, 박스별 상차 체크, 완료 → 기록, 번호 끝 4자리 검색, 월 정산·CSV) |
+| `js/rates.js` | 정산 계산 (양중: 엘베 없을 때만 (층-2)×층당 · 내림 · 조립), 소파 단가표 |
+| `js/store.js` | 휴대폰 저장(localStorage), JSON 내보내기/가져오기 |
+| `api/ocr.js` | Vercel 서버리스: 사전배송목록 사진 → Claude API → 배송 예정 목록 |
+| `manifest.webmanifest`, `sw.js`, `icons/` | 홈 화면 설치 · 오프라인 |
+
+## 실행 방법
+
+- **내 컴퓨터에서 보기**: 저장소 폴더에서 `npx serve .` 후 브라우저로 열기 (사진 OCR은 Vercel에서만 동작)
+- **배포 (Vercel)**: vercel.com → Add New Project → 이 저장소 선택 → 그대로 Deploy
+  → Settings > Environment Variables 에 `ANTHROPIC_API_KEY` 추가 → Redeploy
+- **휴대폰 설치**: 배포 주소를 크롬으로 열고 메뉴 → 홈 화면에 추가

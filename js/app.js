@@ -1,0 +1,410 @@
+import { load, save, uid, importJSON, exportJSON } from './store.js';
+import { calc, guessFee } from './rates.js';
+
+const D = load();
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const won = n => (Math.round(n) || 0).toLocaleString('ko-KR') + '원';
+const ymd = d => new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+const addDays = (s, k) => { const d = new Date(s + 'T00:00'); d.setDate(d.getDate() + k); return ymd(d); };
+const today = () => ymd(new Date());
+
+const S = {
+  view: localStorage.getItem('fd-view') || 'plan',
+  ym: localStorage.getItem('fd-ym') || today().slice(0, 7),
+  pd: localStorage.getItem('fd-pd') || today(),
+  found: null,
+  review: null,
+};
+
+function commit() {
+  save(D);
+  localStorage.setItem('fd-view', S.view);
+  localStorage.setItem('fd-ym', S.ym);
+  localStorage.setItem('fd-pd', S.pd);
+  render();
+}
+
+function toast(msg) {
+  const t = $('#toast'); t.textContent = msg; t.classList.add('on');
+  clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('on'), 1800);
+}
+
+// ---------- 헤더 (월 합계) ----------
+function monthItems(ym = S.ym) { return D.items.filter(i => (i.d || '').startsWith(ym)); }
+function sums(list) {
+  const s = { n: 0, fee: 0, la: 0, da: 0, aa: 0, total: 0, days: new Set(), lifts: 0, byFloor: {} };
+  for (const it of list) {
+    const c = calc(it, D.rates);
+    s.n++; s.fee += c.fee; s.la += c.la; s.da += c.da; s.aa += c.aa; s.total += c.total; s.days.add(it.d);
+    if (c.la > 0) { s.lifts++; s.byFloor[it.fl] = (s.byFloor[it.fl] || 0) + 1; }
+  }
+  return s;
+}
+function renderHead() {
+  const [y, m] = S.ym.split('-');
+  $('#mLabel').textContent = `${y}년 ${+m}월`;
+  const s = sums(monthItems());
+  $('#mTotal').textContent = won(s.total);
+  $('#mSub').textContent = `${s.n}건 · 근무 ${s.days.size}일 · 양중 ${s.lifts}건`;
+}
+
+// ---------- 배송 예정 ----------
+const CS = [['ok', '통화완료'], ['no', '전화안됨'], ['msg', '문자남김'], ['pre', '배송전 전화'], ['emp', '빈집']];
+const groupKey = p => (p.c || '').trim() + '|' + (p.a || '').replace(/\s/g, '');
+
+function plansOf(d) {
+  const list = D.plans.filter(p => p.d === d).sort((a, b) => (a.o ?? 0) - (b.o ?? 0));
+  const groups = [];
+  const map = new Map();
+  for (const p of list) {
+    const k = groupKey(p);
+    if (!map.has(k)) { const g = { k, items: [] }; map.set(k, g); groups.push(g); }
+    map.get(k).items.push(p);
+  }
+  return groups;
+}
+
+function renumber(d) {
+  let o = 0;
+  for (const g of plansOf(d)) for (const p of g.items) p.o = o++;
+}
+
+function renderPlan() {
+  document.querySelectorAll('.datebar button').forEach(b => b.classList.toggle('on', addDays(today(), +b.dataset.dd) === S.pd));
+  $('#pDate').value = S.pd;
+  const isTomorrow = S.pd === addDays(today(), 1);
+  const groups = plansOf(S.pd);
+  const dayItems = D.plans.filter(p => p.d === S.pd);
+  const doneN = dayItems.filter(p => p.st === 'done').length;
+
+  let h = `<div class="day"><span>${S.pd} · ${dayItems.length}건</span><span>완료 ${doneN}</span></div>`;
+  if (!groups.length) h += `<div class="empty">이 날짜에 배송 예정이 없어요</div>`;
+  groups.forEach((g, gi) => {
+    const f = g.items[0];
+    const allDone = g.items.every(p => p.st !== 'todo' && p.st);
+    const cs = (f.cs || '').split(' ').filter(Boolean);
+    h += `<div class="card ${allDone ? 'done' : ''} ${g.items.some(p => p.id === S.found) ? 'found' : ''}" data-g="${esc(g.k)}">
+      <div class="ch"><span class="num">${gi + 1}</span>
+        <div class="sp"><div class="name">${esc(f.c) || '(이름 없음)'} ${f.fl ? `<span class="tag">${esc(f.fl)}층</span>` : ''}</div>
+        <div class="addr">${esc(f.a)}</div></div>
+        <button class="btn sm" data-act="up">▲</button><button class="btn sm" data-act="down">▼</button>
+      </div>`;
+    if (isTomorrow) {
+      h += `<div class="row"><input class="f" style="margin:0;flex:1;padding:6px;border:1px solid var(--line);border-radius:8px" data-act="time" placeholder="배송 시간 (예: 9:30-10:30)" value="${esc(f.t)}"></div>
+      <div class="chips">${CS.map(([k, l]) => `<button class="chip ${cs.includes(k) ? 'on' : ''}" data-act="cs" data-k="${k}">${l}</button>`).join('')}</div>`;
+    } else if (f.t || cs.length) {
+      h += `<div class="chips">${f.t ? `<span class="tag">${esc(f.t)}</span>` : ''}${cs.map(k => `<span class="tag ${k === 'no' || k === 'emp' ? 'no' : 'ok'}">${CS.find(c => c[0] === k)?.[1] || k}</span>`).join('')}</div>`;
+    }
+    if (f.m) h += `<div class="addr" style="margin-top:6px">📝 ${esc(f.m)}</div>`;
+    for (const p of g.items) {
+      const bxn = +p.bxn || 1, lb = +p.lb || 0;
+      h += `<div class="prod" data-id="${p.id}">
+        <div class="ch"><div class="sp"><b>${esc(p.p) || '(제품명 없음)'}</b> ×${p.q || 1}
+          <div class="meta">운송장 ${esc(p.w) || '-'} · 주문 ${esc(p.on) || '<i>미입력</i>'}</div></div>
+          <button class="btn sm" data-act="edit">수정</button></div>
+        <div class="chips">${Array.from({ length: bxn }, (_, i) => `<button class="chip ${i < lb ? 'ok' : ''}" data-act="box" data-i="${i}">박스 ${i + 1}/${bxn} · ${i < lb ? '상차 ✓' : '상차 전'}</button>`).join('')}</div>
+        <div class="row">${p.st === 'done'
+          ? `<span class="tag ok">배송 완료</span><span class="sp"></span><button class="btn sm" data-act="undo">되돌리기</button>`
+          : p.st === 'skip'
+            ? `<span class="tag no">미배송</span><span class="sp"></span><button class="btn sm" data-act="undo">되돌리기</button>`
+            : `<button class="btn sm ok" data-act="done">배송 완료</button><button class="btn sm" data-act="skip">미배송</button>`}</div>
+      </div>`;
+    }
+    h += `</div>`;
+  });
+  $('#planList').innerHTML = h;
+  renderReview();
+  if (S.found) setTimeout(() => document.querySelector('.card.found')?.scrollIntoView({ block: 'center' }), 50);
+}
+
+function planAction(e) {
+  const b = e.target.closest('[data-act]'); if (!b) return;
+  const card = b.closest('.card'); const g = plansOf(S.pd).find(x => x.k === card?.dataset.g);
+  const prodEl = b.closest('.prod'); const p = prodEl && D.plans.find(x => x.id === prodEl.dataset.id);
+  const act = b.dataset.act;
+  if (act === 'time') return;
+  if (act === 'up' || act === 'down') {
+    const gs = plansOf(S.pd); const i = gs.indexOf(g); const j = act === 'up' ? i - 1 : i + 1;
+    if (j < 0 || j >= gs.length) return;
+    [gs[i], gs[j]] = [gs[j], gs[i]];
+    let o = 0; for (const x of gs) for (const q of x.items) q.o = o++;
+  } else if (act === 'cs') {
+    const k = b.dataset.k;
+    const cur = new Set((g.items[0].cs || '').split(' ').filter(Boolean));
+    cur.has(k) ? cur.delete(k) : cur.add(k);
+    for (const q of g.items) q.cs = [...cur].join(' ');
+  } else if (act === 'box') {
+    const i = +b.dataset.i; p.lb = (+p.lb || 0) > i ? i : i + 1; p.ld = p.lb >= (+p.bxn || 1);
+  } else if (act === 'done') {
+    p.st = 'done';
+    const it = { id: uid(), d: p.d, t: p.t, c: p.c, a: p.a, p: p.p, q: p.q || 1, w: p.w, on: p.on, m: p.m, fl: p.fl, lq: 0, fee: guessFee(p.p, D.presets) ?? 0 };
+    D.items.push(it); p.rid = it.id;
+    toast(it.fee ? '배송 기록에 추가 · 설치비 ' + won(it.fee) : '배송 기록에 추가 · 설치비를 입력하세요');
+  } else if (act === 'skip') {
+    p.st = 'skip';
+  } else if (act === 'undo') {
+    if (p.rid) D.items = D.items.filter(i => i.id !== p.rid);
+    p.st = 'todo'; p.rid = null;
+  } else if (act === 'edit') {
+    return editPlan(p);
+  }
+  commit();
+}
+
+function planTime(e) {
+  const inp = e.target.closest('[data-act="time"]'); if (!inp) return;
+  const g = plansOf(S.pd).find(x => x.k === inp.closest('.card').dataset.g);
+  for (const q of g.items) q.t = inp.value.trim();
+  save(D);
+}
+
+// 검색: 주문·운송장번호(끝 4자리 포함), 이름, 제품, 주소
+function search(q) {
+  q = q.trim(); if (!q) { $('#qres').innerHTML = ''; return; }
+  const digits = q.replace(/\D/g, '');
+  const res = D.plans.filter(p => {
+    const nums = [p.w, p.on].join(',').split(',').map(x => x.replace(/\D/g, '')).filter(Boolean);
+    if (digits.length >= 4 && nums.some(n => n.endsWith(digits) || n.includes(digits))) return true;
+    return [p.c, p.p, p.a].some(v => (v || '').includes(q));
+  }).sort((a, b) => b.d.localeCompare(a.d)).slice(0, 20);
+  $('#qres').innerHTML = res.length
+    ? res.map(p => `<div class="card" data-jump="${p.id}"><b>${esc(p.c)}</b> · ${esc(p.p)}<div class="addr">${p.d} · 운송장 ${esc(p.w) || '-'} · 주문 ${esc(p.on) || '-'}</div></div>`).join('')
+    : `<div class="empty">찾는 건이 없어요</div>`;
+}
+
+// ---------- 사진 → OCR → 검토 ----------
+async function ocr(file) {
+  toast('사진 읽는 중…');
+  const b64 = await new Promise((ok, no) => {
+    const img = new Image(); const url = URL.createObjectURL(file);
+    img.onload = () => {
+      const k = Math.min(1, 1800 / Math.max(img.width, img.height));
+      const c = document.createElement('canvas'); c.width = img.width * k; c.height = img.height * k;
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url); ok(c.toDataURL('image/jpeg', 0.85).split(',')[1]);
+    };
+    img.onerror = no; img.src = url;
+  });
+  try {
+    const r = await fetch('/api/ocr', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ image: b64, mediaType: 'image/jpeg' }) });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || r.status);
+    S.review = (j.rows || []).map(x => ({ ...x, id: uid(), d: S.pd, st: 'todo', keep: true }));
+    if (!S.review.length) toast('읽은 건이 없어요');
+    renderReview();
+  } catch (e) {
+    toast('사진 읽기 실패: ' + e.message);
+  }
+}
+
+function renderReview() {
+  const R = S.review;
+  if (!R) { $('#review').innerHTML = ''; return; }
+  $('#review').innerHTML = `<div class="rv"><b>사진에서 ${R.length}건 읽음</b> — 확인 후 넣기
+    ${R.map((x, i) => `<div class="card"><label class="check"><input type="checkbox" data-rv="${i}" ${x.keep ? 'checked' : ''}>
+      <b>${esc(x.c)}</b> · ${esc(x.p)} ×${x.q || 1}</label><div class="addr">${esc(x.a)} · 운송장 ${esc(x.w)}</div></div>`).join('')}
+    <div class="row"><button class="btn main" id="rvOk">${S.pd} 배송 예정에 넣기</button><button class="btn" id="rvNo">취소</button></div></div>`;
+  $('#rvOk').onclick = () => {
+    const base = D.plans.filter(p => p.d === S.pd).length;
+    const have = new Set(D.plans.map(p => p.w).filter(Boolean));
+    let n = 0;
+    S.review.filter(x => x.keep).forEach((x, i) => {
+      if (x.w && have.has(x.w)) return;
+      const { keep, ...p } = x; p.o = base + i; D.plans.push(p); n++;
+    });
+    S.review = null; toast(n + '건 추가'); commit();
+  };
+  $('#rvNo').onclick = () => { S.review = null; renderReview(); };
+  document.querySelectorAll('[data-rv]').forEach(c => c.onchange = () => { R[+c.dataset.rv].keep = c.checked; });
+}
+
+// ---------- 공통 편집창 ----------
+function openDialog(title, fields, obj, onSave, extra = '') {
+  const f = $('#dlgForm');
+  f.innerHTML = `<h3>${title}</h3>` + fields.map(row => `<div class="${row.length === 3 ? 'grid3' : row.length === 2 ? 'grid2' : ''}">${row.map(([k, l, t = 'text']) =>
+    t === 'check'
+      ? `<label class="check"><input type="checkbox" name="${k}" ${obj[k] ? 'checked' : ''}> ${l}</label>`
+      : `<label class="f"><span>${l}</span><input name="${k}" type="${t}" value="${esc(obj[k] ?? '')}" ${t === 'number' ? 'inputmode="numeric"' : ''}></label>`
+  ).join('')}</div>`).join('') + extra + `<div class="row"><button class="btn main" value="save">저장</button><button class="btn" value="cancel">닫기</button></div>`;
+  const dlg = $('#dlg');
+  dlg.onclose = () => {
+    if (dlg.returnValue === 'del') return;
+    if (dlg.returnValue !== 'save') return;
+    const fd = new FormData(f);
+    for (const row of fields) for (const [k, , t] of row) {
+      if (t === 'check') obj[k] = fd.get(k) ? 1 : 0;
+      else if (t === 'number') obj[k] = fd.get(k) === '' ? '' : Number(fd.get(k));
+      else obj[k] = String(fd.get(k) ?? '').trim();
+    }
+    onSave(obj);
+  };
+  dlg.returnValue = ''; dlg.showModal();
+}
+
+const PLAN_FIELDS = [
+  [['d', '배송일', 'date'], ['t', '배송 시간']],
+  [['c', '고객 이름'], ['fl', '층', 'number']],
+  [['a', '주소']],
+  [['p', '제품명'], ['q', '수량', 'number']],
+  [['w', '운송장번호 (여러 개면 쉼표)'], ['on', '주문번호']],
+  [['bxn', '박스(부속) 수', 'number']],
+  [['m', '특이사항']],
+];
+
+function editPlan(p) {
+  const isNew = !p;
+  p = p || { id: uid(), d: S.pd, q: 1, st: 'todo', o: D.plans.filter(x => x.d === S.pd).length };
+  openDialog(isNew ? '배송 예정 추가' : '배송 예정 수정', PLAN_FIELDS, { ...p }, v => {
+    Object.assign(p, v);
+    if (isNew) D.plans.push(p);
+    renumber(p.d); commit();
+  }, isNew ? '' : `<button class="btn warn" value="del" id="delBtn" style="width:100%">삭제</button>`);
+  const del = $('#delBtn');
+  if (del) del.onclick = e => {
+    if (del.dataset.arm) { D.plans = D.plans.filter(x => x.id !== p.id); commit(); }
+    else { e.preventDefault(); del.dataset.arm = 1; del.textContent = '한 번 더 누르면 삭제'; }
+  };
+}
+
+// ---------- 배송 기록 ----------
+const ITEM_FIELDS = [
+  [['d', '배송일', 'date'], ['t', '시간']],
+  [['c', '고객 이름'], ['a', '주소']],
+  [['p', '제품명'], ['q', '수량', 'number']],
+  [['w', '운송장번호'], ['on', '주문번호']],
+  [['fee', '설치용역비', 'number'], ['fl', '층', 'number']],
+  [['lq', '엘리베이터 없음 (양중 적용)', 'check']],
+  [['sq', '소파 내림', 'number'], ['bq', '침대 내림', 'number'], ['mq', '매트리스 내림', 'number']],
+  [['aq', '조립 수량', 'number'], ['aa', '조립 금액(직접)', 'number']],
+  [['m', '메모']],
+];
+
+function editItem(it) {
+  const isNew = !it;
+  it = it || { id: uid(), d: today(), q: 1, fee: 0, lq: 0 };
+  openDialog(isNew ? '배송 기록 추가' : '배송 기록 수정', ITEM_FIELDS, { ...it }, v => {
+    if (!v.fee && v.p) v.fee = guessFee(v.p, D.presets) ?? 0;
+    Object.assign(it, v);
+    if (isNew) D.items.push(it);
+    commit();
+  }, isNew ? '' : `<button class="btn warn" value="del" id="delBtn" style="width:100%">삭제</button>`);
+  const del = $('#delBtn');
+  if (del) del.onclick = e => {
+    if (del.dataset.arm) { D.items = D.items.filter(x => x.id !== it.id); commit(); }
+    else { e.preventDefault(); del.dataset.arm = 1; del.textContent = '한 번 더 누르면 삭제'; }
+  };
+}
+
+function renderRec() {
+  const list = monthItems().sort((a, b) => b.d.localeCompare(a.d) || (a.t || '').localeCompare(b.t || ''));
+  if (!list.length) { $('#recList').innerHTML = `<div class="empty">이 달 배송 기록이 없어요</div>`; return; }
+  const byDay = {};
+  for (const it of list) (byDay[it.d] ||= []).push(it);
+  $('#recList').innerHTML = Object.entries(byDay).map(([d, arr]) =>
+    `<div class="day"><span>${d}</span><span>${won(arr.reduce((s, x) => s + calc(x, D.rates).total, 0))}</span></div>` +
+    arr.map(it => {
+      const c = calc(it, D.rates);
+      return `<div class="card" data-item="${it.id}"><div class="ch"><div class="sp"><b>${esc(it.c)}</b> · ${esc(it.p)} ×${it.q || 1}
+        <div class="addr">${esc(it.a)}</div>
+        <div>${c.la ? `<span class="tag">양중 ${it.fl}층 ${won(c.la)}</span>` : ''}${c.da ? `<span class="tag">내림 ${won(c.da)}</span>` : ''}${c.aa ? `<span class="tag">조립 ${won(c.aa)}</span>` : ''}${!c.fee ? '<span class="tag no">설치비 없음</span>' : ''}${it.m ? `<span class="tag">${esc(it.m)}</span>` : ''}</div></div>
+        <span class="amt">${won(c.total)}</span></div></div>`;
+    }).join('')).join('');
+}
+
+// ---------- 월 정산 ----------
+function renderSet() {
+  const s = sums(monthItems());
+  const co = D.co[S.ym];
+  const floors = Object.entries(s.byFloor).sort((a, b) => a[0] - b[0]).map(([f, n]) => `${f}층 ${n}건`).join(', ');
+  $('#setBox').innerHTML = `<table class="s">
+    <tr><td>배송 건수</td><td>${s.n}건</td></tr>
+    <tr><td>근무 일수</td><td>${s.days.size}일</td></tr>
+    <tr><td>설치용역비</td><td>${won(s.fee)}</td></tr>
+    <tr><td>양중비 (${s.lifts}건${floors ? ' · ' + floors : ''})</td><td>${won(s.la)}</td></tr>
+    <tr><td>내림서비스</td><td>${won(s.da)}</td></tr>
+    <tr><td>조립 프로모션</td><td>${won(s.aa)}</td></tr>
+    <tr class="tot"><td>합계</td><td>${won(s.total)}</td></tr>
+  </table>
+  <label class="f"><span>회사 정산서 금액 (받으면 입력)</span><input id="coAmt" type="number" inputmode="numeric" value="${co ?? ''}"></label>
+  ${co ? `<div class="card">차이: <b>${won(co - s.total)}</b> ${co - s.total === 0 ? '— 일치' : co > s.total ? '— 회사가 더 많음' : '— 내 기록이 더 많음 (누락 확인)'}</div>` : ''}
+  <div class="row"><button class="btn" id="cpSum">요약 복사</button><button class="btn" id="dlCsv">CSV 저장</button></div>`;
+  $('#coAmt').onchange = e => { const v = e.target.value; v === '' ? delete D.co[S.ym] : D.co[S.ym] = +v; commit(); };
+  $('#cpSum').onclick = () => {
+    const t = `${S.ym} 정산\n건수 ${s.n}건 · 근무 ${s.days.size}일\n설치비 ${won(s.fee)}\n양중비 ${won(s.la)} (${s.lifts}건)\n내림 ${won(s.da)}\n조립 ${won(s.aa)}\n합계 ${won(s.total)}`;
+    navigator.clipboard.writeText(t).then(() => toast('복사했어요'));
+  };
+  $('#dlCsv').onclick = () => {
+    const head = ['날짜', '시간', '이름', '주소', '제품', '수량', '운송장', '주문번호', '설치비', '층', '양중비', '내림비', '조립', '합계', '메모'];
+    const rows = monthItems().sort((a, b) => a.d.localeCompare(b.d)).map(it => {
+      const c = calc(it, D.rates);
+      return [it.d, it.t, it.c, it.a, it.p, it.q, it.w, it.on, c.fee, it.fl, c.la, c.da, c.aa, c.total, it.m];
+    });
+    const csv = '﻿' + [head, ...rows].map(r => r.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
+    download(`정산_${S.ym}.csv`, csv, 'text/csv');
+  };
+}
+
+function download(name, text, type) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type }));
+  a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+// ---------- 단가 설정 ----------
+function renderRate() {
+  const R = D.rates;
+  $('#rateBox').innerHTML = `<p class="addr">단가는 수시로 바뀌어요. 최근 정산서 기준으로 고쳐 주세요.</p>
+    <div class="grid2">
+      <label class="f"><span>양중비 (층당, 엘베 없을 때)</span><input data-r="lift" type="number" value="${R.lift}"></label>
+      <label class="f"><span>소파 내림</span><input data-r="sofa" type="number" value="${R.sofa}"></label>
+      <label class="f"><span>침대 프레임 내림</span><input data-r="bed" type="number" value="${R.bed}"></label>
+      <label class="f"><span>매트리스·욕실장 내림</span><input data-r="mat" type="number" value="${R.mat}"></label>
+      <label class="f"><span>조립 프로모션 (기본)</span><input data-r="asm" type="number" value="${R.asm}"></label>
+    </div>
+    <h3>제품별 설치비</h3>
+    ${D.presets.map((p, i) => `<div class="row"><input class="search" style="margin:0;flex:2" data-pn="${i}" value="${esc(p.n)}"><input class="search" style="margin:0;flex:1" data-pf="${i}" type="number" value="${p.fee}"><button class="btn sm warn" data-pd="${i}">삭제</button></div>`).join('')}
+    <button class="btn" id="addPreset">제품 추가</button>
+    <h3>데이터</h3>
+    <p class="addr">휴대폰에만 저장돼요. 가끔 내보내기로 백업해 두세요. 예전 기록장(아티팩트)에서 내보낸 JSON도 가져올 수 있어요.</p>
+    <div class="row"><button class="btn" id="exp">내보내기 (JSON)</button><label class="btn">가져오기<input id="imp" type="file" accept="application/json,.json" hidden></label></div>`;
+  document.querySelectorAll('[data-r]').forEach(i => i.onchange = () => { R[i.dataset.r] = +i.value || 0; commit(); });
+  document.querySelectorAll('[data-pn]').forEach(i => i.onchange = () => { D.presets[+i.dataset.pn].n = i.value.trim(); commit(); });
+  document.querySelectorAll('[data-pf]').forEach(i => i.onchange = () => { D.presets[+i.dataset.pf].fee = +i.value || 0; commit(); });
+  document.querySelectorAll('[data-pd]').forEach(b => b.onclick = () => { D.presets.splice(+b.dataset.pd, 1); commit(); });
+  $('#addPreset').onclick = () => { D.presets.push({ n: '새 제품', fee: 0 }); commit(); };
+  $('#exp').onclick = () => download(`배송정산_백업_${today()}.json`, exportJSON(D), 'application/json');
+  $('#imp').onchange = async e => {
+    const f = e.target.files[0]; if (!f) return;
+    try { const n = importJSON(D, await f.text()); commit(); toast(n + '건 가져옴'); }
+    catch { toast('JSON 파일을 읽지 못했어요'); }
+  };
+}
+
+// ---------- 화면 ----------
+function render() {
+  renderHead();
+  document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.v === S.view));
+  for (const v of ['plan', 'rec', 'set', 'rate']) $('#v-' + v).hidden = v !== S.view;
+  ({ plan: renderPlan, rec: renderRec, set: renderSet, rate: renderRate })[S.view]();
+}
+
+document.querySelector('.tabs').onclick = e => { const b = e.target.closest('button'); if (b) { S.view = b.dataset.v; commit(); } };
+$('#mPrev').onclick = () => { const d = new Date(S.ym + '-01T00:00'); d.setMonth(d.getMonth() - 1); S.ym = ymd(d).slice(0, 7); commit(); };
+$('#mNext').onclick = () => { const d = new Date(S.ym + '-01T00:00'); d.setMonth(d.getMonth() + 1); S.ym = ymd(d).slice(0, 7); commit(); };
+document.querySelector('.datebar').onclick = e => { const b = e.target.closest('[data-dd]'); if (b) { S.pd = addDays(today(), +b.dataset.dd); S.found = null; commit(); } };
+$('#pDate').onchange = e => { S.pd = e.target.value || today(); S.found = null; commit(); };
+$('#planList').onclick = planAction;
+$('#planList').onchange = planTime;
+$('#addPlan').onclick = () => editPlan(null);
+$('#addItem').onclick = () => editItem(null);
+$('#recList').onclick = e => { const c = e.target.closest('[data-item]'); if (c) editItem(D.items.find(i => i.id === c.dataset.item)); };
+$('#q').oninput = e => search(e.target.value);
+$('#qres').onclick = e => {
+  const c = e.target.closest('[data-jump]'); if (!c) return;
+  const p = D.plans.find(x => x.id === c.dataset.jump);
+  S.pd = p.d; S.found = p.id; $('#q').value = ''; $('#qres').innerHTML = ''; commit();
+};
+$('#ocrFile').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) ocr(f); };
+
+render();

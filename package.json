@@ -1,0 +1,6 @@
+{
+  "name": "furniture-delivery-app",
+  "private": true,
+  "type": "module",
+  "description": "가구 배송·설치 기사용 업무 앱 (PWA)"
+}
