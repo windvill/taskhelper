@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.env
+.env.*
+*.log
+.DS_Store
+# 실제 고객 데이터는 커밋하지 않는다
+data/
+*.xlsx
