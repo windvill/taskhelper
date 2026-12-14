@@ -34,6 +34,7 @@
 
 자세한 내용은 [docs/architecture.md](docs/architecture.md), 기능은 [docs/features.md](docs/features.md),
 데이터 구조는 [docs/data-model.md](docs/data-model.md), 단계별 계획은 [docs/roadmap.md](docs/roadmap.md).
+**진행 기준(사용자 인터뷰)은 [docs/project-brief.md](docs/project-brief.md).**
 
 ## 기술 스택 (제안)
 
