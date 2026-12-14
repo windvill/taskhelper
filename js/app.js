@@ -1,5 +1,6 @@
 import { load, save, uid, importJSON, exportJSON } from './store.js';
 import { calc, guessFee } from './rates.js';
+import { NAV_APPS, DEFAULT_SMS, phones, fmtPhone, telHref, smsHref, fillSms, navHref, isAndroid } from './contact.js';
 
 const D = load();
 const $ = s => document.querySelector(s);
@@ -89,7 +90,7 @@ function renderPlan() {
         <div class="sp"><div class="name">${esc(f.c) || '(이름 없음)'} ${f.fl ? `<span class="tag">${esc(f.fl)}층</span>` : ''}</div>
         <div class="addr">${esc(f.a)}</div></div>
         <button class="btn sm" data-act="up">▲</button><button class="btn sm" data-act="down">▼</button>
-      </div>`;
+      </div>${contactRow(g)}`;
     if (isTomorrow) {
       h += `<div class="row"><input class="f" style="margin:0;flex:1;padding:6px;border:1px solid var(--line);border-radius:8px" data-act="time" placeholder="배송 시간 (예: 9:30-10:30)" value="${esc(f.t)}"></div>
       <div class="chips">${CS.map(([k, l]) => `<button class="chip ${cs.includes(k) ? 'on' : ''}" data-act="cs" data-k="${k}">${l}</button>`).join('')}</div>`;
@@ -138,7 +139,7 @@ function planAction(e) {
     const i = +b.dataset.i; p.lb = (+p.lb || 0) > i ? i : i + 1; p.ld = p.lb >= (+p.bxn || 1);
   } else if (act === 'done') {
     p.st = 'done';
-    const it = { id: uid(), d: p.d, t: p.t, c: p.c, a: p.a, p: p.p, q: p.q || 1, w: p.w, on: p.on, m: p.m, fl: p.fl, lq: 0, fee: guessFee(p.p, D.presets) ?? 0 };
+    const it = { id: uid(), d: p.d, t: p.t, c: p.c, a: p.a, p: p.p, q: p.q || 1, w: p.w, on: p.on, m: p.m, ph: p.ph, fl: p.fl, lq: 0, fee: guessFee(p.p, D.presets) ?? 0 };
     D.items.push(it); p.rid = it.id;
     toast(it.fee ? '배송 기록에 추가 · 설치비 ' + won(it.fee) : '배송 기록에 추가 · 설치비를 입력하세요');
   } else if (act === 'skip') {
@@ -148,6 +149,8 @@ function planAction(e) {
     p.st = 'todo'; p.rid = null;
   } else if (act === 'edit') {
     return editPlan(p);
+  } else if (act === 'addph') {
+    return editPlan(g.items[0]);
   }
   commit();
 }
@@ -159,12 +162,35 @@ function planTime(e) {
   save(D);
 }
 
+// 현장 바로가기 줄: 전화 · 문자 · 길찾기 (큰 버튼, 한 손)
+function contactRow(g) {
+  const f = g.items[0];
+  const ph = phones(g.items.map(p => p.ph).find(Boolean));
+  const nav = D.prefs.nav || 'kakao';
+  const navUrl = navHref(nav, f.a, isAndroid());
+  const navLabel = NAV_APPS.find(x => x.k === nav)?.label || '길찾기';
+  let h = '<div class="acts">';
+  if (ph.length) {
+    const body = fillSms(D.prefs.sms || DEFAULT_SMS, f);
+    h += `<a class="btn act call" href="${telHref(ph[0])}" title="${fmtPhone(ph[0])}">📞 전화</a>`;
+    h += `<a class="btn act" href="${esc(smsHref(ph[0], body))}">💬 문자</a>`;
+  } else {
+    h += `<button class="btn act mute" data-act="addph" style="grid-column:span 2">📞 번호 넣기</button>`;
+  }
+  h += navUrl
+    ? `<a class="btn act" href="${esc(navUrl)}"${isAndroid() ? '' : ' target="_blank" rel="noopener"'}>🧭 ${esc(navLabel)}</a>`
+    : `<button class="btn act mute" disabled>🧭 주소 없음</button>`;
+  h += '</div>';
+  if (ph.length > 1) h += `<div class="chips">${ph.slice(1).map(d => `<a class="chip" href="${telHref(d)}">📞 ${fmtPhone(d)}</a>`).join('')}</div>`;
+  return h;
+}
+
 // 검색: 주문·운송장번호(끝 4자리 포함), 이름, 제품, 주소
 function search(q) {
   q = q.trim(); if (!q) { $('#qres').innerHTML = ''; return; }
   const digits = q.replace(/\D/g, '');
   const res = D.plans.filter(p => {
-    const nums = [p.w, p.on].join(',').split(',').map(x => x.replace(/\D/g, '')).filter(Boolean);
+    const nums = [p.w, p.on, p.ph].join(',').split(',').map(x => x.replace(/\D/g, '')).filter(Boolean);
     if (digits.length >= 4 && nums.some(n => n.endsWith(digits) || n.includes(digits))) return true;
     return [p.c, p.p, p.a].some(v => (v || '').includes(q));
   }).sort((a, b) => b.d.localeCompare(a.d)).slice(0, 20);
@@ -245,6 +271,7 @@ function openDialog(title, fields, obj, onSave, extra = '') {
 const PLAN_FIELDS = [
   [['d', '배송일', 'date'], ['t', '배송 시간']],
   [['c', '고객 이름'], ['fl', '층', 'number']],
+  [['ph', '전화번호 (여러 개면 쉼표)', 'tel']],
   [['a', '주소']],
   [['p', '제품명'], ['q', '수량', 'number']],
   [['w', '운송장번호 (여러 개면 쉼표)'], ['on', '주문번호']],
@@ -365,6 +392,10 @@ function renderRate() {
     <h3>제품별 설치비</h3>
     ${D.presets.map((p, i) => `<div class="row"><input class="search" style="margin:0;flex:2" data-pn="${i}" value="${esc(p.n)}"><input class="search" style="margin:0;flex:1" data-pf="${i}" type="number" value="${p.fee}"><button class="btn sm warn" data-pd="${i}">삭제</button></div>`).join('')}
     <button class="btn" id="addPreset">제품 추가</button>
+    <h3>현장 바로가기</h3>
+    <label class="f"><span>길찾기 앱</span><select id="navApp">${NAV_APPS.map(a => `<option value="${a.k}" ${(D.prefs.nav || 'kakao') === a.k ? 'selected' : ''}>${a.label}</option>`).join('')}</select></label>
+    <label class="f"><span>문자 기본 내용 — {이름} {날짜} {시간} {제품} {주소} 는 자동으로 바뀌어요</span><textarea id="smsTpl" rows="3">${esc(D.prefs.sms || DEFAULT_SMS)}</textarea></label>
+    <div class="row"><button class="btn sm" id="smsReset">문자 기본값으로</button></div>
     <h3>데이터</h3>
     <p class="addr">휴대폰에만 저장돼요. 가끔 내보내기로 백업해 두세요. 예전 기록장(아티팩트)에서 내보낸 JSON도 가져올 수 있어요.</p>
     <div class="row"><button class="btn" id="exp">내보내기 (JSON)</button><label class="btn">가져오기<input id="imp" type="file" accept="application/json,.json" hidden></label></div>`;
@@ -372,6 +403,9 @@ function renderRate() {
   document.querySelectorAll('[data-pn]').forEach(i => i.onchange = () => { D.presets[+i.dataset.pn].n = i.value.trim(); commit(); });
   document.querySelectorAll('[data-pf]').forEach(i => i.onchange = () => { D.presets[+i.dataset.pf].fee = +i.value || 0; commit(); });
   document.querySelectorAll('[data-pd]').forEach(b => b.onclick = () => { D.presets.splice(+b.dataset.pd, 1); commit(); });
+  $('#navApp').onchange = e => { D.prefs.nav = e.target.value; commit(); toast('길찾기: ' + e.target.selectedOptions[0].text); };
+  $('#smsTpl').onchange = e => { D.prefs.sms = e.target.value.trim(); commit(); toast('문자 내용 저장'); };
+  $('#smsReset').onclick = () => { delete D.prefs.sms; commit(); };
   $('#addPreset').onclick = () => { D.presets.push({ n: '새 제품', fee: 0 }); commit(); };
   $('#exp').onclick = () => download(`배송정산_백업_${today()}.json`, exportJSON(D), 'application/json');
   $('#imp').onchange = async e => {

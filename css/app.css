@@ -24,7 +24,8 @@ main{padding:12px 12px 80px;max-width:720px;margin:0 auto}
 .btn.warn{color:var(--warn)}
 .btn.on{background:var(--ink);color:#fff;border-color:var(--ink)}
 .datebar{display:flex;gap:6px;align-items:center}
-.datebar button{border:1px solid var(--line);background:#fff;border-radius:8px;padding:7px 10px}
+.datebar button{border:1px solid var(--line);background:#fff;border-radius:8px;padding:7px 10px;white-space:nowrap;flex:none}
+.datebar input{min-width:0}
 .datebar button.on{background:var(--ink);color:#fff}
 .datebar input{flex:1;padding:6px;border:1px solid var(--line);border-radius:8px}
 .search{width:100%;margin-top:8px;padding:10px;border:1px solid var(--line);border-radius:10px}
@@ -66,3 +67,8 @@ dialog h3{margin:0 0 6px}
 #toast.on{opacity:1}
 .rv{background:#fffbe9;border:1px solid #ecd9a0;border-radius:12px;padding:10px;margin:10px 0}
 .rv .card{margin:6px 0}
+.acts{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px}
+.btn.act{min-height:48px;font-size:15px;text-decoration:none;color:var(--ink);padding:8px 4px;white-space:nowrap}
+.btn.act.call{background:var(--ok);color:#fff;border-color:var(--ok)}
+.btn.act.mute{color:var(--mut);border-style:dashed}
+a.chip{text-decoration:none;color:var(--ink)}
