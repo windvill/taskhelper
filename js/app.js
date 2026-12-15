@@ -89,10 +89,10 @@ function renderPlan() {
       <div class="ch"><span class="num">${gi + 1}</span>
         <div class="sp"><div class="name">${esc(f.c) || '(이름 없음)'} ${f.fl ? `<span class="tag">${esc(f.fl)}층</span>` : ''}</div>
         <div class="addr">${esc(f.a)}</div></div>
-        <button class="btn sm" data-act="up">▲</button><button class="btn sm" data-act="down">▼</button>
+        <button class="btn sm mv" data-act="up" aria-label="위로">▲</button><button class="btn sm mv" data-act="down" aria-label="아래로">▼</button>
       </div>${contactRow(g)}`;
     if (isTomorrow) {
-      h += `<div class="row"><input class="f" style="margin:0;flex:1;padding:6px;border:1px solid var(--line);border-radius:8px" data-act="time" placeholder="배송 시간 (예: 9:30-10:30)" value="${esc(f.t)}"></div>
+      h += `<div class="row"><input class="f" style="margin:0;flex:1;padding:6px 10px;min-height:48px;font-size:16px;border:1px solid var(--line);border-radius:10px" data-act="time" inputmode="text" placeholder="배송 시간 (예: 9:30-10:30)" value="${esc(f.t)}"></div>
       <div class="chips">${CS.map(([k, l]) => `<button class="chip ${cs.includes(k) ? 'on' : ''}" data-act="cs" data-k="${k}">${l}</button>`).join('')}</div>`;
     } else if (f.t || cs.length) {
       h += `<div class="chips">${f.t ? `<span class="tag">${esc(f.t)}</span>` : ''}${cs.map(k => `<span class="tag ${k === 'no' || k === 'emp' ? 'no' : 'ok'}">${CS.find(c => c[0] === k)?.[1] || k}</span>`).join('')}</div>`;
@@ -105,11 +105,11 @@ function renderPlan() {
           <div class="meta">운송장 ${esc(p.w) || '-'} · 주문 ${esc(p.on) || '<i>미입력</i>'}</div></div>
           <button class="btn sm" data-act="edit">수정</button></div>
         <div class="chips">${Array.from({ length: bxn }, (_, i) => `<button class="chip ${i < lb ? 'ok' : ''}" data-act="box" data-i="${i}">박스 ${i + 1}/${bxn} · ${i < lb ? '상차 ✓' : '상차 전'}</button>`).join('')}</div>
-        <div class="row">${p.st === 'done'
-          ? `<span class="tag ok">배송 완료</span><span class="sp"></span><button class="btn sm" data-act="undo">되돌리기</button>`
+        <div class="fin">${p.st === 'done'
+          ? `<span class="tag ok">배송 완료${liftTag(p)}</span><span class="sp"></span><button class="btn sm" data-act="undo">되돌리기</button>`
           : p.st === 'skip'
             ? `<span class="tag no">미배송</span><span class="sp"></span><button class="btn sm" data-act="undo">되돌리기</button>`
-            : `<button class="btn sm ok" data-act="done">배송 완료</button><button class="btn sm" data-act="skip">미배송</button>`}</div>
+            : `<button class="btn ok" data-act="done">✓ 배송 완료</button><button class="btn" data-act="skip">미배송</button>`}</div>
       </div>`;
     }
     h += `</div>`;
@@ -138,15 +138,12 @@ function planAction(e) {
   } else if (act === 'box') {
     const i = +b.dataset.i; p.lb = (+p.lb || 0) > i ? i : i + 1; p.ld = p.lb >= (+p.bxn || 1);
   } else if (act === 'done') {
-    p.st = 'done';
-    const it = { id: uid(), d: p.d, t: p.t, c: p.c, a: p.a, p: p.p, q: p.q || 1, w: p.w, on: p.on, m: p.m, ph: p.ph, fl: p.fl, lq: 0, fee: guessFee(p.p, D.presets) ?? 0 };
-    D.items.push(it); p.rid = it.id;
-    toast(it.fee ? '배송 기록에 추가 · 설치비 ' + won(it.fee) : '배송 기록에 추가 · 설치비를 입력하세요');
+    return askLift(p, lift => finish(p, lift));
   } else if (act === 'skip') {
     p.st = 'skip';
   } else if (act === 'undo') {
     if (p.rid) D.items = D.items.filter(i => i.id !== p.rid);
-    p.st = 'todo'; p.rid = null;
+    p.st = 'todo'; p.rid = null; delete p.ev;
   } else if (act === 'edit') {
     return editPlan(p);
   } else if (act === 'addph') {
@@ -160,6 +157,60 @@ function planTime(e) {
   const g = plansOf(S.pd).find(x => x.k === inp.closest('.card').dataset.g);
   for (const q of g.items) q.t = inp.value.trim();
   save(D);
+}
+
+// 배송 완료: 엘리베이터 유무는 현장에서야 알기 때문에 완료 누를 때 묻는다. 한 번 누르면 끝나게.
+function finish(p, { lq, fl }) {
+  p.st = 'done'; p.ev = lq ? 0 : 1;
+  if (fl !== '' && fl != null) p.fl = fl;
+  const it = { id: uid(), d: p.d, t: p.t, c: p.c, a: p.a, p: p.p, q: p.q || 1, w: p.w, on: p.on, m: p.m, ph: p.ph, fl: p.fl ?? '', lq, fee: guessFee(p.p, D.presets) ?? 0 };
+  D.items.push(it); p.rid = it.id;
+  const la = calc(it, D.rates).la;
+  toast([
+    '배송 기록에 추가',
+    it.fee ? '설치비 ' + won(it.fee) : '설치비를 입력하세요',
+    la ? `양중 ${it.fl}층 ${won(la)}` : '',
+  ].filter(Boolean).join(' · '));
+  commit();
+}
+
+function liftTag(p) {
+  const it = p.rid && D.items.find(i => i.id === p.rid);
+  if (!it) return '';
+  const la = calc(it, D.rates).la;
+  return la ? ` · 양중 ${it.fl}층` : p.ev ? ' · 엘베 있음' : '';
+}
+
+function askLift(p, done) {
+  const f = $('#dlgForm'), dlg = $('#dlg');
+  const known = +p.fl || 0;
+  const floors = [3, 4, 5, 6, 7, 8, 9, 10];
+  const fee = n => won(calc({ lq: 1, fl: n }, D.rates).la);
+  f.innerHTML = `<div class="lift"><h3>배송 완료 — ${esc(p.c) || ''} ${esc(p.p) || ''}</h3>
+    <p class="q">엘리베이터가 있었나요?</p>
+    <button class="btn ok yes" value="ev">엘리베이터 있음 (양중 없음)</button>
+    <div class="lbl">엘리베이터 없음 → 몇 층?</div>
+    <div class="floors">${floors.map(n => `<button class="btn ${n === known ? 'on' : ''}" value="fl${n}">${n}층<small>${fee(n)}</small></button>`).join('')}</div>
+    <div class="step"><button class="btn" type="button" data-st="-1" aria-label="한 층 내리기">−</button>
+      <input id="liftFl" type="number" inputmode="numeric" min="1" max="60" value="${known || ''}" placeholder="층"><button class="btn" type="button" data-st="1" aria-label="한 층 올리기">+</button>
+      <button class="btn main" value="flx" style="white-space:nowrap">이 층</button></div>
+    <p class="addr">1~2층은 양중비가 없어요. 양중은 (층−2)×${won(D.rates.lift)}, 수량과 무관.</p>
+  </div><div class="row"><button class="btn" value="cancel" style="flex:1">취소</button></div>`;
+  const inp = $('#liftFl');
+  // 엔터가 첫 버튼(엘베 있음)으로 가지 않게
+  inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); dlg.close('flx'); } };
+  f.querySelectorAll('[data-st]').forEach(b => b.onclick = () => { inp.value = Math.max(1, (+inp.value || known || 2) + +b.dataset.st); });
+  dlg.onclose = () => {
+    const v = dlg.returnValue;
+    if (v === 'ev') done({ lq: 0, fl: p.fl ?? '' });
+    else if (v.startsWith('fl') && v !== 'flx') done({ lq: 1, fl: +v.slice(2) });
+    else if (v === 'flx') {
+      const n = +inp.value;
+      if (!n) { toast('층을 넣어 주세요'); return askLift(p, done); }
+      done({ lq: 1, fl: n });
+    }
+  };
+  dlg.returnValue = ''; dlg.showModal();
 }
 
 // 현장 바로가기 줄: 전화 · 문자 · 길찾기 (큰 버튼, 한 손)
@@ -248,7 +299,7 @@ function renderReview() {
 // ---------- 공통 편집창 ----------
 function openDialog(title, fields, obj, onSave, extra = '') {
   const f = $('#dlgForm');
-  f.innerHTML = `<h3>${title}</h3>` + fields.map(row => `<div class="${row.length === 3 ? 'grid3' : row.length === 2 ? 'grid2' : ''}">${row.map(([k, l, t = 'text']) =>
+  f.innerHTML = `<h3 tabindex="-1" autofocus>${title}</h3>` + fields.map(row => `<div class="${row.length === 3 ? 'grid3' : row.length === 2 ? 'grid2' : ''}">${row.map(([k, l, t = 'text']) =>
     t === 'check'
       ? `<label class="check"><input type="checkbox" name="${k}" ${obj[k] ? 'checked' : ''}> ${l}</label>`
       : `<label class="f"><span>${l}</span><input name="${k}" type="${t}" value="${esc(obj[k] ?? '')}" ${t === 'number' ? 'inputmode="numeric"' : ''}></label>`

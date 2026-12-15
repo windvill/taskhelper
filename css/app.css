@@ -5,30 +5,31 @@
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.45 -apple-system,"Apple SD Gothic Neo","Noto Sans KR",sans-serif}
 button,input,select,textarea{font:inherit}
-.top{background:var(--kraft);color:#fff;padding:calc(10px + env(safe-area-inset-top)) 16px 12px}
-.brand{font-size:13px;opacity:.85}
-.month{display:flex;align-items:center;gap:8px;margin-top:4px}
-.month button{background:none;border:0;color:#fff;font-size:22px;padding:0 6px}
+.top{background:var(--kraft);color:#fff;padding:calc(6px + env(safe-area-inset-top)) 12px 8px;display:grid;grid-template-columns:auto 1fr;align-items:center;gap:0 8px}
+.brand{display:none}
+.month{display:flex;align-items:center;gap:2px}
+.month button{background:none;border:0;color:#fff;font-size:26px;min-width:44px;min-height:44px;padding:0}
 .month span{font-weight:700}
-.big{font-size:30px;font-weight:800;letter-spacing:-.5px}
-.sub{font-size:12px;opacity:.9}
-.tabs{display:flex;position:sticky;top:0;z-index:5;background:#fff;border-bottom:1px solid var(--line)}
-.tabs button{flex:1;border:0;background:none;padding:12px 0;font-weight:600;color:var(--mut);border-bottom:3px solid transparent}
+.big{font-size:24px;font-weight:800;letter-spacing:-.5px;text-align:right}
+.sub{font-size:12px;opacity:.9;grid-column:1/-1;padding-left:12px}
+/* 탭은 엄지가 닿는 화면 아래에 고정 */
+.tabs{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:5;background:#fff;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);box-shadow:0 -2px 8px rgba(0,0,0,.06)}
+.tabs button{flex:1;border:0;background:none;min-height:56px;padding:0;font-weight:700;color:var(--mut);border-top:3px solid transparent}
 .tabs button.on{color:var(--ink);border-color:var(--kraft)}
-main{padding:12px 12px 80px;max-width:720px;margin:0 auto}
+main{padding:12px 12px calc(96px + env(safe-area-inset-bottom));max-width:720px;margin:0 auto}
 .row{display:flex;gap:8px;margin:8px 0}
-.btn{display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--line);background:#fff;border-radius:10px;padding:10px 12px;font-weight:600;cursor:pointer}
+.btn{display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--line);background:#fff;border-radius:10px;padding:10px 12px;min-height:48px;font-weight:600;cursor:pointer;color:var(--ink);text-decoration:none}
 .btn.main{background:var(--kraft-d);color:#fff;border-color:var(--kraft-d);flex:1}
-.btn.sm{padding:5px 9px;font-size:13px;border-radius:8px}
+.btn.sm{padding:6px 12px;min-height:44px;min-width:44px;font-size:14px;border-radius:10px}
 .btn.ok{background:var(--ok);color:#fff;border-color:var(--ok)}
 .btn.warn{color:var(--warn)}
 .btn.on{background:var(--ink);color:#fff;border-color:var(--ink)}
 .datebar{display:flex;gap:6px;align-items:center}
-.datebar button{border:1px solid var(--line);background:#fff;border-radius:8px;padding:7px 10px;white-space:nowrap;flex:none}
+.datebar button{border:1px solid var(--line);background:#fff;border-radius:10px;padding:0 12px;min-height:44px;white-space:nowrap;flex:none;font-weight:600}
 .datebar input{min-width:0}
 .datebar button.on{background:var(--ink);color:#fff}
-.datebar input{flex:1;padding:6px;border:1px solid var(--line);border-radius:8px}
-.search{width:100%;margin-top:8px;padding:10px;border:1px solid var(--line);border-radius:10px}
+.datebar input{flex:1;padding:6px;min-height:44px;border:1px solid var(--line);border-radius:10px;background:#fff}
+.search{width:100%;margin-top:8px;padding:10px;min-height:48px;border:1px solid var(--line);border-radius:10px;font-size:16px}
 .card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:10px 0}
 .card.done{opacity:.6}
 .card.found{outline:3px solid var(--blue)}
@@ -40,6 +41,7 @@ main{padding:12px 12px 80px;max-width:720px;margin:0 auto}
 .prod .meta{font-size:12px;color:var(--mut)}
 .chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
 .chip{border:1px solid var(--line);border-radius:999px;padding:3px 9px;font-size:12px;background:#fff}
+button.chip,a.chip{min-height:44px;padding:6px 14px;font-size:14px;font-weight:600}
 .chip.on{background:var(--ink);color:#fff;border-color:var(--ink)}
 .chip.ok{background:var(--ok);color:#fff;border-color:var(--ok)}
 .tag{display:inline-block;font-size:11px;border-radius:6px;padding:1px 6px;background:#f1e8dc;margin-right:4px}
@@ -55,15 +57,18 @@ table.s td:last-child{text-align:right;font-weight:600}
 table.s tr.tot td{font-size:17px;font-weight:800;background:#f6efe5}
 .f{display:block;margin:8px 0}
 .f span{display:block;font-size:12px;color:var(--mut);margin-bottom:2px}
-.f input,.f select,.f textarea{width:100%;padding:9px;border:1px solid var(--line);border-radius:8px;background:#fff}
+.f input,.f select,.f textarea{width:100%;padding:9px;min-height:48px;font-size:16px;border:1px solid var(--line);border-radius:10px;background:#fff}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 10px}
 .grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:0 8px}
 dialog{border:0;border-radius:16px;padding:0;width:min(560px,94vw);max-height:90vh}
 dialog::backdrop{background:rgba(0,0,0,.4)}
-dialog form{padding:16px}
+dialog form{padding:16px 16px 0}
+/* 저장·닫기는 창 아래에 붙어 있게 */
+dialog form>.row:last-child{position:sticky;bottom:0;background:#fff;margin:8px -16px 0;padding:10px 16px calc(10px + env(safe-area-inset-bottom));border-top:1px solid var(--line)}
 dialog h3{margin:0 0 6px}
-.check{display:flex;align-items:center;gap:6px;margin:8px 0}
-#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:9px 16px;border-radius:999px;font-size:14px;opacity:0;transition:.2s;pointer-events:none}
+.check{display:flex;align-items:center;gap:10px;margin:8px 0;min-height:44px}
+.check input{width:24px;height:24px;flex:none}
+#toast{position:fixed;left:50%;bottom:calc(76px + env(safe-area-inset-bottom));z-index:6;transform:translateX(-50%);background:var(--ink);color:#fff;padding:9px 16px;border-radius:999px;font-size:14px;opacity:0;transition:.2s;pointer-events:none}
 #toast.on{opacity:1}
 .rv{background:#fffbe9;border:1px solid #ecd9a0;border-radius:12px;padding:10px;margin:10px 0}
 .rv .card{margin:6px 0}
@@ -72,3 +77,23 @@ dialog h3{margin:0 0 6px}
 .btn.act.call{background:var(--ok);color:#fff;border-color:var(--ok)}
 .btn.act.mute{color:var(--mut);border-style:dashed}
 a.chip{text-decoration:none;color:var(--ink)}
+/* 순서 ▲▼ */
+.mv{min-width:48px}
+/* 배송 완료/미배송 줄: 완료를 크게 */
+.fin{display:flex;gap:8px;margin-top:8px}
+.fin .btn{min-height:52px;font-size:16px}
+.fin .btn.ok{flex:2}
+.fin .btn:not(.ok){flex:1}
+.fin .tag{align-self:center}
+/* 배송 완료 → 엘리베이터 확인 창 */
+.lift h3{font-size:18px}
+.lift .q{color:var(--mut);margin:0 0 10px}
+.lift .yes{width:100%;min-height:60px;font-size:17px}
+.lift .lbl{margin:14px 0 6px;font-weight:700}
+.floors{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.floors .btn{min-height:56px;font-size:17px;padding:4px 0;flex-direction:column;line-height:1.15}
+.floors .btn small{font-size:11px;font-weight:500;opacity:.8}
+.floors .btn.on{background:var(--warn);border-color:var(--warn);color:#fff}
+.step{display:flex;gap:8px;align-items:center;margin-top:8px}
+.step input{flex:1;min-height:52px;font-size:18px;text-align:center;border:1px solid var(--line);border-radius:10px}
+.step .btn{min-width:56px;min-height:52px;font-size:20px}
