@@ -20,10 +20,11 @@
 </header>
 
 <nav class="tabs">
-  <button data-v="plan" class="on">배송 예정</button>
-  <button data-v="rec">배송 기록</button>
-  <button data-v="set">월 정산</button>
-  <button data-v="rate">단가 설정</button>
+  <button data-v="plan" class="on">예정</button>
+  <button data-v="cal">달력</button>
+  <button data-v="rec">기록</button>
+  <button data-v="set">정산</button>
+  <button data-v="rate">설정</button>
 </nav>
 
 <main>
@@ -41,6 +42,8 @@
     <div id="review"></div>
     <div id="planList"></div>
   </section>
+
+  <section id="v-cal" hidden><div id="calBox"></div></section>
 
   <section id="v-rec" hidden>
     <button class="btn" id="addItem">배송 기록 추가</button>

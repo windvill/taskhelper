@@ -1,5 +1,5 @@
 // 정산 기준. 회사 단가는 수시로 바뀌고 "최근 정산서 > 이전 정산서 > 품목별 단가표" 순으로 따른다.
-// 여기 값은 기본값일 뿐이고, 실제 값은 앱의 [단가 설정]에서 고친다.
+// 여기 값은 기본값일 뿐이고, 실제 값은 앱의 [설정] 탭에서 고친다.
 
 export const DEFAULT_RATES = {
   lift: 10000, // 양중비: 엘리베이터 없을 때만, (층 - 2) × 층당 금액. 수량과 무관.
@@ -29,8 +29,11 @@ const n = v => Number(v) || 0;
 
 // 배송 기록 한 건의 금액 계산
 export function calc(it, R) {
-  const la = it.lq ? Math.max(0, n(it.fl) - 2) * n(R.lift) : 0;
-  const da = n(it.sq) * n(R.sofa) + n(it.bq) * n(R.bed) + n(it.mq) * n(R.mat);
+  // la·da가 숫자로 저장돼 있으면 그 금액을 쓴다 (기록장에서 옮겨 온, 예전 단가로 받은 건).
+  // 앱에서 기록을 고쳐 저장하면 지워지고 지금 단가로 다시 계산된다.
+  const fixed = v => typeof v === 'number' && Number.isFinite(v);
+  const la = fixed(it.la) ? it.la : it.lq ? Math.max(0, n(it.fl) - 2) * n(R.lift) : 0;
+  const da = fixed(it.da) ? it.da : n(it.sq) * n(R.sofa) + n(it.bq) * n(R.bed) + n(it.mq) * n(R.mat);
   const aa = it.aa != null && it.aa !== '' ? n(it.aa) : n(it.aq) * n(R.asm);
   const fee = n(it.fee);
   return { fee, la, da, aa, total: fee + la + da + aa };

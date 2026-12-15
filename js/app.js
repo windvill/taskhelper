@@ -1,5 +1,6 @@
 import { load, save, uid, importJSON, exportJSON } from './store.js';
 import { calc, guessFee } from './rates.js';
+import { groupKey, boxes, loaded, sortByTime, daySummary, toggleCs, monthCal, SHEET_HEAD, sheetRows } from './plan.js';
 import { NAV_APPS, DEFAULT_SMS, phones, fmtPhone, telHref, smsHref, fillSms, navHref, isAndroid } from './contact.js';
 
 const D = load();
@@ -9,12 +10,15 @@ const won = n => (Math.round(n) || 0).toLocaleString('ko-KR') + '원';
 const ymd = d => new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
 const addDays = (s, k) => { const d = new Date(s + 'T00:00'); d.setDate(d.getDate() + k); return ymd(d); };
 const today = () => ymd(new Date());
+const WD = '일월화수목금토';
+const dlabel = s => { const [y, m, d] = s.split('-').map(Number); const t = today(); return `${s === t ? '오늘 ' : s === addDays(t, 1) ? '내일 ' : ''}${m}월 ${d}일 (${WD[new Date(y, m - 1, d).getDay()]})`; };
 
 const S = {
   view: localStorage.getItem('fd-view') || 'plan',
   ym: localStorage.getItem('fd-ym') || today().slice(0, 7),
   pd: localStorage.getItem('fd-pd') || today(),
   found: null,
+  cd: null,
   review: null,
 };
 
@@ -52,10 +56,9 @@ function renderHead() {
 
 // ---------- 배송 예정 ----------
 const CS = [['ok', '통화완료'], ['no', '전화안됨'], ['msg', '문자남김'], ['pre', '배송전 전화'], ['emp', '빈집']];
-const groupKey = p => (p.c || '').trim() + '|' + (p.a || '').replace(/\s/g, '');
 
 function plansOf(d) {
-  const list = D.plans.filter(p => p.d === d).sort((a, b) => (a.o ?? 0) - (b.o ?? 0));
+  const list = D.plans.filter(p => p.d === d).sort((a, b) => (a.o ?? 0) - (b.o ?? 0) || String(a.id).localeCompare(String(b.id)));
   const groups = [];
   const map = new Map();
   for (const p of list) {
@@ -77,15 +80,17 @@ function renderPlan() {
   const isTomorrow = S.pd === addDays(today(), 1);
   const groups = plansOf(S.pd);
   const dayItems = D.plans.filter(p => p.d === S.pd);
-  const doneN = dayItems.filter(p => p.st === 'done').length;
+  const sm = daySummary(dayItems);
 
-  let h = `<div class="day"><span>${S.pd} · ${dayItems.length}건</span><span>완료 ${doneN}</span></div>`;
+  let h = `<div class="day"><span>${dlabel(S.pd)}${sm.n ? ` · ${sm.homes < sm.n ? sm.homes + '곳 ' : ''}${sm.n}건 중 ${sm.done} 완료` : ''}</span>${sm.n > 1 ? '<button class="btn sm" data-act="tsort">시간순</button>' : ''}</div>`;
+  if (sm.n) h += `<div class="sumline">${[sm.skip ? `미배송 ${sm.skip}` : '', sm.noCall ? `<b class="red">전화안됨 ${sm.noCall}</b>` : '', sm.boxIn ? `상차 ${sm.boxIn}/${sm.boxAll}` : ''].filter(Boolean).join(' · ')}</div><div class="prog"><i style="width:${sm.pct}%"></i></div>`;
   if (!groups.length) h += `<div class="empty">이 날짜에 배송 예정이 없어요</div>`;
   groups.forEach((g, gi) => {
     const f = g.items[0];
     const allDone = g.items.every(p => p.st !== 'todo' && p.st);
     const cs = (f.cs || '').split(' ').filter(Boolean);
-    h += `<div class="card ${allDone ? 'done' : ''} ${g.items.some(p => p.id === S.found) ? 'found' : ''}" data-g="${esc(g.k)}">
+    const warn = cs.includes('no') && !allDone;
+    h += `<div class="card ${allDone ? 'done' : ''} ${warn ? 'warn' : ''} ${g.items.some(p => p.id === S.found) ? 'found' : ''}" data-g="${esc(g.k)}">
       <div class="ch"><span class="num">${gi + 1}</span>
         <div class="sp"><div class="name">${esc(f.c) || '(이름 없음)'} ${f.fl ? `<span class="tag">${esc(f.fl)}층</span>` : ''}</div>
         <div class="addr">${esc(f.a)}</div></div>
@@ -99,14 +104,15 @@ function renderPlan() {
     }
     if (f.m) h += `<div class="addr" style="margin-top:6px">📝 ${esc(f.m)}</div>`;
     for (const p of g.items) {
-      const bxn = +p.bxn || 1, lb = +p.lb || 0;
+      const bxn = boxes(p), lb = loaded(p), rec = p.st === 'done' && p.rid && D.items.find(i => i.id === p.rid);
       h += `<div class="prod" data-id="${p.id}">
         <div class="ch"><div class="sp"><b>${esc(p.p) || '(제품명 없음)'}</b> ×${p.q || 1}
-          <div class="meta">운송장 ${esc(p.w) || '-'} · 주문 ${esc(p.on) || '<i>미입력</i>'}</div></div>
+          <div class="meta">운송장 ${esc(p.w) || '-'}${p.on ? ` · 주문 ${esc(p.on)}` : ''}${p.pics?.length ? ` · 기록장 사진 ${p.pics.length}장` : ''}</div>
+          ${p.on ? '' : '<button class="need" data-act="edit">+ 주문번호 입력</button>'}</div>
           <button class="btn sm" data-act="edit">수정</button></div>
-        <div class="chips">${Array.from({ length: bxn }, (_, i) => `<button class="chip ${i < lb ? 'ok' : ''}" data-act="box" data-i="${i}">박스 ${i + 1}/${bxn} · ${i < lb ? '상차 ✓' : '상차 전'}</button>`).join('')}</div>
+        ${p.st === 'done' || p.st === 'skip' ? '' : `<div class="chips">${Array.from({ length: bxn }, (_, i) => `<button class="chip ${i < lb ? 'ok' : ''}" data-act="box" data-i="${i}">박스 ${i + 1}/${bxn} · ${i < lb ? '상차 ✓' : '상차 전'}</button>`).join('')}</div>`}
         <div class="fin">${p.st === 'done'
-          ? `<span class="tag ok">배송 완료${liftTag(p)}</span><span class="sp"></span><button class="btn sm" data-act="undo">되돌리기</button>`
+          ? `<button class="btn sm done-rec" data-act="rec">✓ 완료 · ${won(rec ? calc(rec, D.rates).total : 0)}${liftTag(p)}</button><span class="sp"></span><button class="btn sm" data-act="undo">되돌리기</button>`
           : p.st === 'skip'
             ? `<span class="tag no">미배송</span><span class="sp"></span><button class="btn sm" data-act="undo">되돌리기</button>`
             : `<button class="btn ok" data-act="done">✓ 배송 완료</button><button class="btn" data-act="skip">미배송</button>`}</div>
@@ -125,6 +131,7 @@ function planAction(e) {
   const prodEl = b.closest('.prod'); const p = prodEl && D.plans.find(x => x.id === prodEl.dataset.id);
   const act = b.dataset.act;
   if (act === 'time') return;
+  if (!g && act !== 'tsort') return;
   if (act === 'up' || act === 'down') {
     const gs = plansOf(S.pd); const i = gs.indexOf(g); const j = act === 'up' ? i - 1 : i + 1;
     if (j < 0 || j >= gs.length) return;
@@ -132,11 +139,11 @@ function planAction(e) {
     let o = 0; for (const x of gs) for (const q of x.items) q.o = o++;
   } else if (act === 'cs') {
     const k = b.dataset.k;
-    const cur = new Set((g.items[0].cs || '').split(' ').filter(Boolean));
-    cur.has(k) ? cur.delete(k) : cur.add(k);
-    for (const q of g.items) q.cs = [...cur].join(' ');
+    const v = toggleCs(g.items[0].cs, k);
+    for (const q of g.items) q.cs = v;
   } else if (act === 'box') {
-    const i = +b.dataset.i; p.lb = (+p.lb || 0) > i ? i : i + 1; p.ld = p.lb >= (+p.bxn || 1);
+    const i = +b.dataset.i; p.lb = loaded(p) > i ? i : i + 1; p.ld = p.lb >= boxes(p) ? 1 : 0;
+    if (Array.isArray(p.lc)) p.lc = p.lc.slice(0, p.lb);
   } else if (act === 'done') {
     return askLift(p, lift => finish(p, lift));
   } else if (act === 'skip') {
@@ -146,6 +153,11 @@ function planAction(e) {
     p.st = 'todo'; p.rid = null; delete p.ev;
   } else if (act === 'edit') {
     return editPlan(p);
+  } else if (act === 'tsort') {
+    sortByTime(D.plans.filter(x => x.d === S.pd)); toast('시간순으로 정렬했어요');
+  } else if (act === 'rec') {
+    const it = D.items.find(i => i.id === p.rid);
+    return it ? editItem(it) : undefined;
   } else if (act === 'addph') {
     return editPlan(g.items[0]);
   }
@@ -236,17 +248,23 @@ function contactRow(g) {
   return h;
 }
 
-// 검색: 주문·운송장번호(끝 4자리 포함), 이름, 제품, 주소
+// 검색: 주문·운송장번호(끝 4자리 포함), 이름, 제품, 주소. 예정과 (예정 없이 적은) 배송 기록 둘 다.
 function search(q) {
   q = q.trim(); if (!q) { $('#qres').innerHTML = ''; return; }
   const digits = q.replace(/\D/g, '');
-  const res = D.plans.filter(p => {
-    const nums = [p.w, p.on, p.ph].join(',').split(',').map(x => x.replace(/\D/g, '')).filter(Boolean);
+  if (/^\d+$/.test(q) && digits.length < 4) { $('#qres').innerHTML = '<div class="empty">숫자는 4자리 이상 넣어 주세요</div>'; return; }
+  const hit = x => {
+    const nums = [x.w, x.on, x.ph].join(',').split(/[,\s/]+/).map(v => v.replace(/\D/g, '')).filter(Boolean);
     if (digits.length >= 4 && nums.some(n => n.endsWith(digits) || n.includes(digits))) return true;
-    return [p.c, p.p, p.a].some(v => (v || '').includes(q));
-  }).sort((a, b) => b.d.localeCompare(a.d)).slice(0, 20);
+    return !/^\d+$/.test(q) && [x.c, x.p, x.a].some(v => String(v || '').includes(q));
+  };
+  const linked = new Set(D.plans.map(p => p.rid).filter(Boolean));
+  const res = [
+    ...D.plans.filter(hit).map(x => ({ x, t: 'p' })),
+    ...D.items.filter(i => !linked.has(i.id) && hit(i)).map(x => ({ x, t: 'r' })),
+  ].sort((a, b) => b.x.d.localeCompare(a.x.d)).slice(0, 30);
   $('#qres').innerHTML = res.length
-    ? res.map(p => `<div class="card" data-jump="${p.id}"><b>${esc(p.c)}</b> · ${esc(p.p)}<div class="addr">${p.d} · 운송장 ${esc(p.w) || '-'} · 주문 ${esc(p.on) || '-'}</div></div>`).join('')
+    ? `<div class="sumline">${res.length}건 찾았어요</div>` + res.map(({ x, t }) => `<div class="card" ${t === 'p' ? `data-jump="${x.id}"` : `data-item="${x.id}"`}><b>${esc(x.c) || '(이름 없음)'}</b> · ${esc(x.p)} <span class="tag ${t === 'r' || x.st === 'done' ? 'ok' : x.st === 'skip' ? 'no' : ''}">${t === 'r' ? '기록' : x.st === 'done' ? '완료' : x.st === 'skip' ? '미배송' : '예정'}</span><div class="addr">${x.d} · 운송장 ${esc(x.w) || '-'} · 주문 ${esc(x.on) || '-'}</div></div>`).join('')
     : `<div class="empty">찾는 건이 없어요</div>`;
 }
 
@@ -299,6 +317,7 @@ function renderReview() {
 // ---------- 공통 편집창 ----------
 function openDialog(title, fields, obj, onSave, extra = '') {
   const f = $('#dlgForm');
+  f.oninput = null;
   f.innerHTML = `<h3 tabindex="-1" autofocus>${title}</h3>` + fields.map(row => `<div class="${row.length === 3 ? 'grid3' : row.length === 2 ? 'grid2' : ''}">${row.map(([k, l, t = 'text']) =>
     t === 'check'
       ? `<label class="check"><input type="checkbox" name="${k}" ${obj[k] ? 'checked' : ''}> ${l}</label>`
@@ -360,17 +379,45 @@ const ITEM_FIELDS = [
 
 function editItem(it) {
   const isNew = !it;
-  it = it || { id: uid(), d: today(), q: 1, fee: 0, lq: 0 };
+  it = it || { id: uid(), d: S.ym === today().slice(0, 7) ? today() : S.ym + '-01', q: 1, fee: 0, lq: 0 };
+  const chips = `<div class="lbl2">자주 하는 제품 (누르면 제품명·설치비 채움)</div><div class="chips scroll">${D.presets.map((p, k) => `<button type="button" class="chip" data-pre="${k}">${esc(p.n)} · ${won(p.fee)}</button>`).join('')}</div>
+    <div class="ftot">이 건 합계 <b id="fTot">${won(calc(it, D.rates).total)}</b></div>`;
   openDialog(isNew ? '배송 기록 추가' : '배송 기록 수정', ITEM_FIELDS, { ...it }, v => {
     if (!v.fee && v.p) v.fee = guessFee(v.p, D.presets) ?? 0;
+    // 기록장에서 옮겨 온 고정 금액(la·da)은 층·양중·내림 수량을 바꿨을 때만 지우고 지금 단가로 다시 계산
+    if (['lq', 'fl'].some(k => String(v[k] ?? '') !== String(it[k] ?? ''))) delete it.la;
+    if (['sq', 'bq', 'mq'].some(k => String(v[k] ?? '') !== String(it[k] ?? ''))) delete it.da;
     Object.assign(it, v);
     if (isNew) D.items.push(it);
+    const pl = D.plans.find(x => x.rid === it.id);
+    if (pl) { pl.w = it.w; pl.on = it.on; if (it.a) pl.a = it.a; }
+    S.ym = it.d.slice(0, 7);
     commit();
-  }, isNew ? '' : `<button class="btn warn" value="del" id="delBtn" style="width:100%">삭제</button>`);
+  }, chips + (isNew ? '' : `<button class="btn warn" value="del" id="delBtn" style="width:100%">삭제</button>`));
+  const f = $('#dlgForm');
+  const live = () => {
+    const fd = new FormData(f), x = { ...it };
+    for (const k of ['fee', 'fl', 'sq', 'bq', 'mq', 'aq', 'aa', 'q']) x[k] = fd.get(k) === '' ? '' : Number(fd.get(k));
+    x.lq = fd.get('lq') ? 1 : 0;
+    if (String(x.lq) !== String(it.lq ?? 0) || String(x.fl) !== String(it.fl ?? '')) delete x.la;
+    if (['sq', 'bq', 'mq'].some(k => String(x[k]) !== String(it[k] ?? ''))) delete x.da;
+    $('#fTot').textContent = won(calc(x, D.rates).total);
+  };
+  f.oninput = live;
+  f.querySelectorAll('[data-pre]').forEach(b => b.onclick = () => {
+    const p = D.presets[+b.dataset.pre];
+    f.elements.p.value = p.n;
+    f.elements.fee.value = p.fee * Math.max(1, +f.elements.q.value || 1);
+    live();
+  });
   const del = $('#delBtn');
   if (del) del.onclick = e => {
-    if (del.dataset.arm) { D.items = D.items.filter(x => x.id !== it.id); commit(); }
-    else { e.preventDefault(); del.dataset.arm = 1; del.textContent = '한 번 더 누르면 삭제'; }
+    if (del.dataset.arm) {
+      D.items = D.items.filter(x => x.id !== it.id);
+      const pl = D.plans.find(x => x.rid === it.id);
+      if (pl) { pl.st = 'todo'; pl.rid = null; delete pl.ev; }
+      commit();
+    } else { e.preventDefault(); del.dataset.arm = 1; del.textContent = '한 번 더 누르면 삭제'; }
   };
 }
 
@@ -394,9 +441,11 @@ function renderRec() {
 function renderSet() {
   const s = sums(monthItems());
   const co = D.co[S.ym];
+  const miss = monthItems().filter(i => !+i.fee).length;
+  const qty = monthItems().reduce((a, i) => a + (+i.q || 1), 0);
   const floors = Object.entries(s.byFloor).sort((a, b) => a[0] - b[0]).map(([f, n]) => `${f}층 ${n}건`).join(', ');
   $('#setBox').innerHTML = `<table class="s">
-    <tr><td>배송 건수</td><td>${s.n}건</td></tr>
+    <tr><td>배송 건수</td><td>${s.n}건 · 제품 ${qty}개</td></tr>
     <tr><td>근무 일수</td><td>${s.days.size}일</td></tr>
     <tr><td>설치용역비</td><td>${won(s.fee)}</td></tr>
     <tr><td>양중비 (${s.lifts}건${floors ? ' · ' + floors : ''})</td><td>${won(s.la)}</td></tr>
@@ -404,13 +453,19 @@ function renderSet() {
     <tr><td>조립 프로모션</td><td>${won(s.aa)}</td></tr>
     <tr class="tot"><td>합계</td><td>${won(s.total)}</td></tr>
   </table>
+  ${miss ? `<div class="card warnbox">설치용역비가 비어 있는 기록이 <b>${miss}건</b> 있어요. 기록 탭에서 눌러 금액을 넣으면 합계에 들어가요.</div>` : ''}
   <label class="f"><span>회사 정산서 금액 (받으면 입력)</span><input id="coAmt" type="number" inputmode="numeric" value="${co ?? ''}"></label>
   ${co ? `<div class="card">차이: <b>${won(co - s.total)}</b> ${co - s.total === 0 ? '— 일치' : co > s.total ? '— 회사가 더 많음' : '— 내 기록이 더 많음 (누락 확인)'}</div>` : ''}
-  <div class="row"><button class="btn" id="cpSum">요약 복사</button><button class="btn" id="dlCsv">CSV 저장</button></div>`;
+  <div class="row"><button class="btn" id="cpSum">요약 복사</button><button class="btn" id="cpSheet">엑셀 붙여넣기용 복사</button><button class="btn" id="dlCsv">CSV 저장</button></div>
+  <textarea id="cpOut" class="cpout" rows="6" readonly hidden></textarea>`;
   $('#coAmt').onchange = e => { const v = e.target.value; v === '' ? delete D.co[S.ym] : D.co[S.ym] = +v; commit(); };
   $('#cpSum').onclick = () => {
     const t = `${S.ym} 정산\n건수 ${s.n}건 · 근무 ${s.days.size}일\n설치비 ${won(s.fee)}\n양중비 ${won(s.la)} (${s.lifts}건)\n내림 ${won(s.da)}\n조립 ${won(s.aa)}\n합계 ${won(s.total)}`;
-    navigator.clipboard.writeText(t).then(() => toast('복사했어요'));
+    copyText(t);
+  };
+  $('#cpSheet').onclick = () => {
+    const L = monthItems().sort((a, b) => a.d.localeCompare(b.d) || String(a.t || '').localeCompare(String(b.t || '')));
+    copyText([SHEET_HEAD.join('\t'), ...sheetRows(L, i => calc(i, D.rates))].join('\n'));
   };
   $('#dlCsv').onclick = () => {
     const head = ['날짜', '시간', '이름', '주소', '제품', '수량', '운송장', '주문번호', '설치비', '층', '양중비', '내림비', '조립', '합계', '메모'];
@@ -421,6 +476,13 @@ function renderSet() {
     const csv = '﻿' + [head, ...rows].map(r => r.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
     download(`정산_${S.ym}.csv`, csv, 'text/csv');
   };
+}
+
+// 복사가 막히면(권한·http) 글상자에 띄워서 길게 눌러 복사하게
+async function copyText(t) {
+  const o = $('#cpOut');
+  try { await navigator.clipboard.writeText(t); if (o) o.hidden = true; toast('복사했어요'); }
+  catch { if (o) { o.hidden = false; o.value = t; o.focus(); o.select(); } toast('아래 글을 길게 눌러 복사하세요'); }
 }
 
 function download(name, text, type) {
@@ -466,12 +528,49 @@ function renderRate() {
   };
 }
 
+// ---------- 달력 ----------
+const short = n => n >= 10000 ? (Math.round(n / 1000) / 10) + '만' : n ? won(n) : '';
+function renderCal() {
+  const t = today();
+  if (!S.cd || !S.cd.startsWith(S.ym)) S.cd = t.startsWith(S.ym) ? t : null;
+  const M = monthCal(S.ym, D.items, D.plans, i => calc(i, D.rates).total);
+  let h = '<div class="cal-h">' + [...WD].map(w => `<span>${w}</span>`).join('') + '</div><div class="cal">';
+  for (let i = 0; i < M.first; i++) h += '<span class="cc e"></span>';
+  for (const c of M.cells) {
+    const a = c.amt ? (0.12 + 0.55 * c.amt / M.max).toFixed(2) : 0;
+    h += `<button class="cc${c.k === t ? ' td' : ''}${c.k === S.cd ? ' sel' : ''}${c.wd === 0 ? ' sun' : c.wd === 6 ? ' sat' : ''}" data-cd="${c.k}" style="--a:${a}" aria-label="${c.d}일">
+      <b>${c.d}</b>${c.n ? `<em>${c.n}건</em><small>${short(c.amt)}</small>` : c.todo ? `<em>예정 ${c.todo}</em>` : ''}
+      <span class="dots">${c.todo ? '<i class="d2"></i>' : ''}${c.skip ? '<i class="d3"></i>' : ''}</span></button>`;
+  }
+  h += '</div><div class="cal-lg"><span><i class="d1"></i>완료 (진할수록 금액 큼)</span><span><i class="d2"></i>예정 남음</span><span><i class="d3"></i>미배송</span></div>';
+  if (S.cd) {
+    const R = D.items.filter(i => i.d === S.cd);
+    const P = D.plans.filter(p => p.d === S.cd && p.st !== 'done').sort((a, b) => (a.o ?? 0) - (b.o ?? 0));
+    h += `<div class="day"><span>${dlabel(S.cd)}</span><span>완료 ${R.length}건 · ${won(R.reduce((a, i) => a + calc(i, D.rates).total, 0))}${P.length ? ` · 남은 ${P.length}` : ''}</span></div>`;
+    h += R.map(i => `<div class="card cr" data-item="${i.id}"><i class="dot d1"></i><span class="sp"><b>${esc(i.c)}</b> ${esc(i.p)}</span><span class="amt">${+i.fee ? won(calc(i, D.rates).total) : '<span class="tag no">설치비 없음</span>'}</span></div>`).join('');
+    h += P.map(p => `<div class="card cr" data-goplan="${p.id}"><i class="dot ${p.st === 'skip' ? 'd3' : 'd2'}"></i><span class="sp"><b>${esc(p.c)}</b> ${esc(p.p)}</span><span class="amt">${p.st === 'skip' ? '미배송' : '예정'}</span></div>`).join('');
+    if (!R.length && !P.length) h += '<div class="empty">이 날은 기록이 없어요</div>';
+    h += `<button class="btn" data-goday="${S.cd}" style="width:100%">이 날 배송 예정 화면으로</button>`;
+  }
+  $('#calBox').innerHTML = h;
+}
+function calAction(e) {
+  const c = e.target.closest('[data-cd]'); if (c) { S.cd = c.dataset.cd; return renderCal(); }
+  const r = e.target.closest('[data-item]'); if (r) return editItem(D.items.find(i => i.id === r.dataset.item));
+  const p = e.target.closest('[data-goplan]');
+  const g = e.target.closest('[data-goday]');
+  if (p || g) {
+    const x = p && D.plans.find(q => q.id === p.dataset.goplan);
+    S.pd = x ? x.d : g.dataset.goday; S.found = x ? x.id : null; S.view = 'plan'; commit(); scrollTo(0, 0);
+  }
+}
+
 // ---------- 화면 ----------
 function render() {
   renderHead();
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.v === S.view));
-  for (const v of ['plan', 'rec', 'set', 'rate']) $('#v-' + v).hidden = v !== S.view;
-  ({ plan: renderPlan, rec: renderRec, set: renderSet, rate: renderRate })[S.view]();
+  for (const v of ['plan', 'cal', 'rec', 'set', 'rate']) $('#v-' + v).hidden = v !== S.view;
+  ({ plan: renderPlan, cal: renderCal, rec: renderRec, set: renderSet, rate: renderRate })[S.view]();
 }
 
 document.querySelector('.tabs').onclick = e => { const b = e.target.closest('button'); if (b) { S.view = b.dataset.v; commit(); } };
@@ -480,12 +579,14 @@ $('#mNext').onclick = () => { const d = new Date(S.ym + '-01T00:00'); d.setMonth
 document.querySelector('.datebar').onclick = e => { const b = e.target.closest('[data-dd]'); if (b) { S.pd = addDays(today(), +b.dataset.dd); S.found = null; commit(); } };
 $('#pDate').onchange = e => { S.pd = e.target.value || today(); S.found = null; commit(); };
 $('#planList').onclick = planAction;
+$('#calBox').onclick = calAction;
 $('#planList').onchange = planTime;
 $('#addPlan').onclick = () => editPlan(null);
 $('#addItem').onclick = () => editItem(null);
 $('#recList').onclick = e => { const c = e.target.closest('[data-item]'); if (c) editItem(D.items.find(i => i.id === c.dataset.item)); };
 $('#q').oninput = e => search(e.target.value);
 $('#qres').onclick = e => {
+  const r = e.target.closest('[data-item]'); if (r) return editItem(D.items.find(i => i.id === r.dataset.item));
   const c = e.target.closest('[data-jump]'); if (!c) return;
   const p = D.plans.find(x => x.id === c.dataset.jump);
   S.pd = p.d; S.found = p.id; $('#q').value = ''; $('#qres').innerHTML = ''; commit();

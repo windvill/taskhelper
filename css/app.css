@@ -14,7 +14,7 @@ button,input,select,textarea{font:inherit}
 .sub{font-size:12px;opacity:.9;grid-column:1/-1;padding-left:12px}
 /* 탭은 엄지가 닿는 화면 아래에 고정 */
 .tabs{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:5;background:#fff;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);box-shadow:0 -2px 8px rgba(0,0,0,.06)}
-.tabs button{flex:1;border:0;background:none;min-height:56px;padding:0;font-weight:700;color:var(--mut);border-top:3px solid transparent}
+.tabs button{flex:1;border:0;background:none;min-height:56px;padding:0;font-size:16px;font-weight:700;color:var(--mut);border-top:3px solid transparent}
 .tabs button.on{color:var(--ink);border-color:var(--kraft)}
 main{padding:12px 12px calc(96px + env(safe-area-inset-bottom));max-width:720px;margin:0 auto}
 .row{display:flex;gap:8px;margin:8px 0}
@@ -97,3 +97,37 @@ a.chip{text-decoration:none;color:var(--ink)}
 .step{display:flex;gap:8px;align-items:center;margin-top:8px}
 .step input{flex:1;min-height:52px;font-size:18px;text-align:center;border:1px solid var(--line);border-radius:10px}
 .step .btn{min-width:56px;min-height:52px;font-size:20px}
+/* 배송 예정 요약·진행 */
+.day .btn.sm{font-weight:600}
+.sumline{font-size:13px;color:var(--mut);margin:2px 2px 6px}
+.red{color:var(--warn)}
+.prog{height:8px;background:var(--line);border-radius:4px;overflow:hidden;margin-bottom:4px}
+.prog i{display:block;height:100%;background:var(--ok);transition:width .3s}
+.card.warn{border-color:var(--warn);box-shadow:inset 5px 0 0 var(--warn)}
+.need{margin-top:6px;min-height:44px;border:1px dashed var(--kraft-d);background:none;color:var(--kraft-d);border-radius:10px;padding:0 12px;font-weight:700}
+.btn.done-rec{white-space:nowrap;background:#dff1e5;color:var(--ok);border-color:#bfe3cb}
+.warnbox{border-color:var(--warn);color:var(--warn)}
+.cpout{width:100%;margin-top:8px;padding:8px;border:1px solid var(--line);border-radius:10px;font-size:12px}
+/* 배송 기록 창: 제품 칩·합계 */
+.lbl2{font-size:12px;color:var(--mut);margin:6px 0 2px}
+.chips.scroll{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px}
+.chips.scroll .chip{flex:none;white-space:nowrap}
+.ftot{display:flex;justify-content:space-between;align-items:baseline;margin:10px 0 6px}
+.ftot b{font-size:22px}
+/* 달력 */
+.cal-h,.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+.cal-h span{text-align:center;font-size:13px;color:var(--mut);padding:4px 0}
+.cal-h span:first-child{color:#d1361b}.cal-h span:last-child{color:var(--blue)}
+.cc{position:relative;min-height:64px;border:1px solid var(--line);border-radius:10px;background:color-mix(in srgb,var(--ok) calc(var(--a,0)*100%),#fff);padding:4px;display:flex;flex-direction:column;align-items:flex-start;gap:1px;color:var(--ink);font:inherit;text-align:left}
+.cc.e{border:0;background:none}
+.cc b{font-size:13px}.cc.sun b{color:#d1361b}.cc.sat b{color:var(--blue)}
+.cc em{font-style:normal;font-size:12px;font-weight:700}
+.cc small{font-size:11px;white-space:nowrap;letter-spacing:-.02em}
+.cc.td{outline:2px solid var(--ink);outline-offset:-2px}
+.cc.sel{box-shadow:0 0 0 3px var(--kraft)}
+.dots{position:absolute;top:5px;right:4px;display:flex;gap:2px}
+.dots i,.cal-lg i,i.dot{display:inline-block;flex:none;width:8px;height:8px;border-radius:50%}
+.d1{background:var(--ok)}.d2{background:var(--kraft)}.d3{background:var(--mut)}
+.cal-lg{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:var(--mut);margin:10px 2px}
+.cal-lg span{display:flex;align-items:center;gap:4px}
+.card.cr{display:flex;align-items:center;gap:10px;min-height:48px;margin:6px 0}

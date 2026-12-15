@@ -30,9 +30,40 @@ export function save(D) {
 
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
-// 프로토타입(아티팩트)에서 내보낸 JSON도 그대로 받는다. 같은 id는 덮어쓰지 않고 건너뛴다.
+// 기록장(아티팩트) 데이터 → 앱 형식.
+// 다른 점: id가 숫자(→ 문자열), 단가표 금액 칸 p(→ fee), 예정의 ph가 사진 목록(→ pics, 앱의 ph는 전화번호),
+// 기록의 양중비·내림비(la·da)는 저장된 금액(→ 지금 단가로 계산한 값과 같으면 지우고, 다르면 그 금액을 남긴다).
+export function fromProto(src, rates = src.rates || {}) {
+  const out = { ...src };
+  const sid = v => (v == null || v === '' ? v : String(v));
+  if (Array.isArray(src.presets)) out.presets = src.presets.map(p => ({ n: p.n, fee: p.fee ?? (Number(p.p) || 0) }));
+  const R = { lift: 0, sofa: 0, bed: 0, mat: 0, ...rates };
+  const n = v => Number(v) || 0;
+  out.items = (src.items || []).map(x => {
+    const it = { ...x, id: sid(x.id) };
+    delete it.s;
+    const la = n(x.lq) ? Math.max(0, n(x.fl) - 2) * n(R.lift) : 0;
+    const da = n(x.sq) * n(R.sofa) + n(x.bq) * n(R.bed) + n(x.mq) * n(R.mat);
+    if (n(x.la) === la) delete it.la; else it.la = n(x.la);
+    if (n(x.da) === da) delete it.da; else it.da = n(x.da);
+    return it;
+  });
+  out.plans = (src.plans || []).map(x => {
+    const p = { ...x, id: sid(x.id), rid: sid(x.rid) };
+    if (Array.isArray(x.ph)) { p.pics = x.ph; delete p.ph; }
+    return p;
+  });
+  delete out.rok; delete out.imp;
+  return out;
+}
+
+const isProto = src => (src.presets || []).some(p => p && p.p != null && p.fee == null)
+  || [...(src.items || []), ...(src.plans || [])].some(x => typeof x?.id === 'number' || Array.isArray(x?.ph));
+
+// 앱에서 내보낸 JSON과 기록장(아티팩트) 데이터 둘 다 받는다. 같은 id는 덮어쓰지 않고 건너뛴다.
 export function importJSON(D, text) {
-  const src = JSON.parse(text);
+  let src = typeof text === 'string' ? JSON.parse(text) : text;
+  if (isProto(src)) src = fromProto(src);
   let added = 0;
   for (const k of ['items', 'plans']) {
     const have = new Set(D[k].map(x => x.id));
