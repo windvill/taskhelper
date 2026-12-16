@@ -1,6 +1,8 @@
 import { load, save, uid, importJSON, exportJSON } from './store.js';
 import { calc, guessFee } from './rates.js';
 import { groupKey, boxes, loaded, sortByTime, daySummary, toggleCs, monthCal, SHEET_HEAD, sheetRows } from './plan.js';
+import { matchCode, scanBox, notLoaded } from './load.js';
+import { startScanner, beep } from './scanner.js';
 import { NAV_APPS, DEFAULT_SMS, phones, fmtPhone, telHref, smsHref, fillSms, navHref, isAndroid } from './contact.js';
 
 const D = load();
@@ -84,6 +86,7 @@ function renderPlan() {
 
   let h = `<div class="day"><span>${dlabel(S.pd)}${sm.n ? ` · ${sm.homes < sm.n ? sm.homes + '곳 ' : ''}${sm.n}건 중 ${sm.done} 완료` : ''}</span>${sm.n > 1 ? '<button class="btn sm" data-act="tsort">시간순</button>' : ''}</div>`;
   if (sm.n) h += `<div class="sumline">${[sm.skip ? `미배송 ${sm.skip}` : '', sm.noCall ? `<b class="red">전화안됨 ${sm.noCall}</b>` : '', sm.boxIn ? `상차 ${sm.boxIn}/${sm.boxAll}` : ''].filter(Boolean).join(' · ')}</div><div class="prog"><i style="width:${sm.pct}%"></i></div>`;
+  if (sm.n && sm.done + sm.skip < sm.n) h += `<div class="row"><button class="btn main scanbtn" data-act="scan">📷 상차 바코드 스캔${sm.boxAll ? ` · ${sm.boxIn}/${sm.boxAll}` : ''}</button></div>`;
   if (!groups.length) h += `<div class="empty">이 날짜에 배송 예정이 없어요</div>`;
   groups.forEach((g, gi) => {
     const f = g.items[0];
@@ -131,6 +134,7 @@ function planAction(e) {
   const prodEl = b.closest('.prod'); const p = prodEl && D.plans.find(x => x.id === prodEl.dataset.id);
   const act = b.dataset.act;
   if (act === 'time') return;
+  if (act === 'scan') return openScan();
   if (!g && act !== 'tsort') return;
   if (act === 'up' || act === 'down') {
     const gs = plansOf(S.pd); const i = gs.indexOf(g); const j = act === 'up' ? i - 1 : i + 1;
@@ -223,6 +227,83 @@ function askLift(p, done) {
     }
   };
   dlg.returnValue = ''; dlg.showModal();
+}
+
+// ---------- 상차 스캔 ----------
+// 그날 목록에서 박스 바코드로 주문을 찾아 한 상자씩 상차 체크. 여러 건이 겹치면 고르게 하고,
+// 바코드가 안 읽히면 운송장 끝 4자리를 손으로 넣는다.
+function openScan() {
+  const dlg = $('#scanDlg');
+  const day = () => D.plans.filter(p => p.d === S.pd);
+  const label = p => `${esc(p.c) || '(이름 없음)'} · ${esc(p.p) || ''}`;
+  const last4 = p => esc(String(p.w || '').replace(/\D/g, '').slice(-4));
+  let cam = null, torchOn = false, pending = null;
+  dlg.innerHTML = `<div class="scan">
+    <div class="sh"><b>상차 스캔 · ${dlabel(S.pd)}</b><span class="sp"></span><span id="scCount"></span></div>
+    <div class="cam"><video id="scVid" playsinline muted></video><i class="aim"></i><div id="scCamMsg" class="cmsg">카메라 켜는 중…</div></div>
+    <div id="scRes" class="sres">박스 바코드를 가운데 줄에 맞추세요</div>
+    <div id="scPick"></div>
+    <div class="row man"><input id="scNum" type="text" inputmode="numeric" maxlength="20" placeholder="운송장 끝 4자리"><button class="btn" id="scGo">상차</button></div>
+    <div id="scLeft"></div>
+    <div class="row foot"><button class="btn" id="scTorch" hidden>🔦 불</button><button class="btn main" id="scClose" style="flex:1">닫기</button></div>
+  </div>`;
+  const show = (msg, kind = '') => { const r = $('#scRes'); r.className = 'sres ' + kind; r.innerHTML = msg; };
+  const refresh = () => {
+    const sm = daySummary(day());
+    $('#scCount').textContent = `상차 ${sm.boxIn}/${sm.boxAll}`;
+    const left = notLoaded(day());
+    $('#scLeft').innerHTML = left.length
+      ? `<div class="lbl2">아직 덜 실은 것 ${left.length}건</div>` + left.map(p => `<div class="lrow"><span class="sp">${label(p)}</span><span class="tag">${loaded(p)}/${boxes(p)}</span><span class="tag">…${last4(p)}</span></div>`).join('')
+      : `<div class="empty">✓ 오늘 것 다 실었어요</div>`;
+  };
+  const apply = (p, code) => {
+    const r = scanBox(p, code);
+    const where = p.d !== S.pd ? ` <span class="tag no">${dlabel(p.d)} 건</span>` : '';
+    if (r.res === 'dup') { beep(false); show(`이미 찍은 박스예요 — ${label(p)} (${r.lb}/${r.bxn})`, 'warn'); return; }
+    if (r.res === 'full') { beep(false); show(`이미 다 실었어요 — ${label(p)} (${r.lb}/${r.bxn})`, 'warn'); return; }
+    beep(true);
+    show(`✓ ${label(p)}${where}<br><b>박스 ${r.lb}/${r.bxn}</b>${r.res === 'grew' ? ' · 박스 수를 ' + r.bxn + '개로 늘렸어요' : ''}${r.lb >= r.bxn ? ' · 상차 완료' : ''}`, 'good');
+    commit(); refresh();
+  };
+  const handle = (code, manual) => {
+    pending = null; $('#scPick').innerHTML = '';
+    let { hits } = matchCode(code, day());
+    let other = false;
+    if (!hits.length) { hits = matchCode(code, D.plans.filter(p => p.d !== S.pd)).hits; other = hits.length > 0; }
+    const keep = manual ? '' : code;
+    if (!hits.length) { beep(false); show(`못 찾았어요: <b>${esc(code)}</b><br>운송장 끝 4자리를 아래에 넣어 주세요`, 'bad'); return; }
+    if (hits.length === 1 && !other) return apply(hits[0], keep);
+    beep(false);
+    pending = { hits, code: keep };
+    show(other ? `오늘 목록엔 없어요. 다른 날짜 건이에요 — 맞으면 누르세요` : `겹치는 주문이 ${hits.length}건 — 이 박스 주인을 누르세요`, 'warn');
+    $('#scPick').innerHTML = `<div class="chips col">${hits.map((p, i) => `<button class="btn" data-pick="${i}">${label(p)} · …${last4(p)}${p.d !== S.pd ? ` · ${dlabel(p.d)}` : ''} (${loaded(p)}/${boxes(p)})</button>`).join('')}<button class="btn" data-pick="-1">아님 (취소)</button></div>`;
+  };
+  dlg.onclick = e => {
+    const b = e.target.closest('[data-pick]');
+    if (b && pending) {
+      const i = +b.dataset.pick, pd = pending; pending = null; $('#scPick').innerHTML = '';
+      if (i >= 0) apply(pd.hits[i], pd.code); else show('취소했어요');
+    }
+  };
+  $('#scGo').onclick = () => { const v = $('#scNum').value.trim(); if (v.replace(/\D/g, '').length < 4) return toast('4자리 이상 넣어 주세요'); $('#scNum').value = ''; $('#scNum').blur(); handle(v, true); };
+  $('#scNum').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('#scGo').click(); } };
+  $('#scClose').onclick = () => dlg.close();
+  $('#scTorch').onclick = () => { torchOn = !torchOn; cam?.torch?.(torchOn); $('#scTorch').classList.toggle('on', torchOn); };
+  const onHide = () => { if (document.hidden) dlg.close(); };
+  document.addEventListener('visibilitychange', onHide);
+  dlg.onclose = () => { cam?.stop(); cam = null; document.removeEventListener('visibilitychange', onHide); dlg.innerHTML = ''; };
+  refresh();
+  dlg.showModal();
+  startScanner($('#scVid'), code => { if (dlg.open) handle(code, false); })
+    .then(c => {
+      if (!dlg.open) return c.stop();
+      cam = c; $('#scCamMsg').hidden = true;
+      if (c.torch) $('#scTorch').hidden = false;
+    })
+    .catch(e => {
+      const m = e && e.name === 'NotAllowedError' ? '카메라 권한이 꺼져 있어요. 주소창 왼쪽 자물쇠 → 권한 → 카메라 허용' : (e?.message || '카메라를 못 켰어요');
+      $('#scCamMsg').textContent = m + ' — 아래에 운송장 끝 4자리를 넣어도 돼요';
+    });
 }
 
 // 현장 바로가기 줄: 전화 · 문자 · 길찾기 (큰 버튼, 한 손)
