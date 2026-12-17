@@ -20,6 +20,20 @@
 | ev | 배송 완료 때 "엘리베이터 있음"을 골랐으면 1 (없음이면 0, 양중은 기록의 lq·fl) |
 | bxn / lb / lc / ld | 박스 수 / 상차된 박스 수 / 스캔한 박스 바코드 목록(중복 확인용, 손 입력 상차는 코드 없음) / 상차 완료 여부 |
 
+## photos (사진 — IndexedDB `fd-photos`, localStorage 아님)
+| 필드 | 설명 |
+|---|---|
+| id | 고유 id |
+| pid | 배송 예정 id (plans.id) |
+| kind | load(상차) / site(배송지) |
+| t | 찍은 시각 (ms) |
+| gps | { lat, lng, acc(m) } 또는 null (2분 넘었거나 오차 300m 넘으면 안 씀) |
+| name | 갤러리 저장 이름 (20261217_143205_site_1234.jpg) |
+| blob | 도장(시간·종류·주소·GPS·제품·운송장 끝 4자리) 들어간 JPEG, 긴 변 1600px |
+
+- JSON 내보내기에는 안 들어감. 6단계에서 Supabase Storage로 올린다.
+- prefs.photoSave: 0이면 찍을 때 Download(갤러리)에 저장 안 함 (기본은 저장)
+
 ## items (배송 기록 = 정산 단위)
 | 필드 | 설명 |
 |---|---|

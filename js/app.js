@@ -3,6 +3,9 @@ import { calc, guessFee } from './rates.js';
 import { groupKey, boxes, loaded, sortByTime, daySummary, toggleCs, monthCal, SHEET_HEAD, sheetRows } from './plan.js';
 import { matchCode, scanBox, notLoaded } from './load.js';
 import { startScanner, beep } from './scanner.js';
+import { KINDS, kindLabel, fmtTime, fmtGps, gpsOk, photoName, defaultKind, photoSummary } from './photo.js';
+import { putPhoto, delPhoto, photosOf, photoCounts, storageInfo, askPersist } from './photodb.js';
+import { startCamera, watchGps, shootVideo, stampFile } from './camera.js';
 import { NAV_APPS, DEFAULT_SMS, phones, fmtPhone, telHref, smsHref, fillSms, navHref, isAndroid } from './contact.js';
 
 const D = load();
@@ -22,6 +25,8 @@ const S = {
   found: null,
   cd: null,
   review: null,
+  pc: {},      // 건별 사진 수 (IndexedDB에서 읽어 둠)
+  pall: 0,     // 앱 안 사진 전체 수
 };
 
 function commit() {
@@ -112,7 +117,7 @@ function renderPlan() {
         <div class="ch"><div class="sp"><b>${esc(p.p) || '(제품명 없음)'}</b> ×${p.q || 1}
           <div class="meta">운송장 ${esc(p.w) || '-'}${p.on ? ` · 주문 ${esc(p.on)}` : ''}${p.pics?.length ? ` · 기록장 사진 ${p.pics.length}장` : ''}</div>
           ${p.on ? '' : '<button class="need" data-act="edit">+ 주문번호 입력</button>'}</div>
-          <button class="btn sm" data-act="edit">수정</button></div>
+          <button class="btn sm pbtn ${S.pc[p.id] ? 'has' : ''}" data-act="photo" aria-label="사진">📷${S.pc[p.id] ? ' ' + S.pc[p.id] : ''}</button><button class="btn sm" data-act="edit">수정</button></div>
         ${p.st === 'done' || p.st === 'skip' ? '' : `<div class="chips">${Array.from({ length: bxn }, (_, i) => `<button class="chip ${i < lb ? 'ok' : ''}" data-act="box" data-i="${i}">박스 ${i + 1}/${bxn} · ${i < lb ? '상차 ✓' : '상차 전'}</button>`).join('')}</div>`}
         <div class="fin">${p.st === 'done'
           ? `<button class="btn sm done-rec" data-act="rec">✓ 완료 · ${won(rec ? calc(rec, D.rates).total : 0)}${liftTag(p)}</button><span class="sp"></span><button class="btn sm" data-act="undo">되돌리기</button>`
@@ -135,6 +140,7 @@ function planAction(e) {
   const act = b.dataset.act;
   if (act === 'time') return;
   if (act === 'scan') return openScan();
+  if (act === 'photo') return openPhoto(p);
   if (!g && act !== 'tsort') return;
   if (act === 'up' || act === 'down') {
     const gs = plansOf(S.pd); const i = gs.indexOf(g); const j = act === 'up' ? i - 1 : i + 1;
@@ -303,6 +309,131 @@ function openScan() {
     .catch(e => {
       const m = e && e.name === 'NotAllowedError' ? '카메라 권한이 꺼져 있어요. 주소창 왼쪽 자물쇠 → 권한 → 카메라 허용' : (e?.message || '카메라를 못 켰어요');
       $('#scCamMsg').textContent = m + ' — 아래에 운송장 끝 4자리를 넣어도 돼요';
+    });
+}
+
+// ---------- 사진 · GPS ----------
+// 앱 안에서 후방 카메라로 찍고, 시간·GPS·주소를 사진 아래에 넣어 이 건에 연결한다. (타임마크 대신)
+// 사진은 휴대폰 IndexedDB에 저장, 설정에 따라 찍을 때 휴대폰 Download(갤러리)에도 저장.
+async function refreshCounts() {
+  try { const c = await photoCounts(); S.pc = c.by; S.pall = c.all; render(); } catch { /* 사진 DB를 못 열면 버튼 숫자만 안 나옴 */ }
+}
+
+function openPhoto(p) {
+  if (!p) return;
+  const dlg = $('#scanDlg');
+  let cam = null, torchOn = false, gps = null, gpsMsg = '위치 찾는 중…', stopGps = () => {}, busy = false, picking = false, list = [], viewing = null;
+  let kind = defaultKind(p, loaded(p) >= boxes(p));
+  dlg.innerHTML = `<div class="scan shoot">
+    <div class="sh"><b>사진 · ${esc(p.c) || '(이름 없음)'}</b><span class="sp"></span><span class="addr">${esc(p.p) || ''}</span></div>
+    <div class="seg">${KINDS.map(([k, l]) => `<button class="btn" data-kind="${k}">${l}</button>`).join('')}</div>
+    <div class="cam"><video id="phVid" playsinline muted></video><span id="phGps" class="gps"></span><div id="phCamMsg" class="cmsg">카메라 켜는 중…</div><i id="phFlash" class="flash"></i></div>
+    <div class="row shut"><button class="btn" id="phTorch" hidden aria-label="손전등">🔦</button><button class="btn main" id="phShot">● 찍기</button><label class="btn" aria-label="기본 카메라로 찍기">📁<input id="phFile" type="file" accept="image/*" capture="environment" hidden></label></div>
+    <div id="phThumbs" class="thumbs"></div>
+    <div id="phView" class="pview" hidden></div>
+    <div class="row foot"><button class="btn main" id="phClose" style="flex:1">닫기</button></div>
+  </div>`;
+  const setKind = k => { kind = k; dlg.querySelectorAll('[data-kind]').forEach(b => b.classList.toggle('on', b.dataset.kind === k)); };
+  const showGps = () => {
+    const el = $('#phGps'); if (!el) return;
+    const ok = gpsOk(gps);
+    el.className = 'gps ' + (ok ? 'ok' : 'no');
+    el.textContent = ok ? `📍 ±${Math.round(gps.acc)}m` : '📍 ' + gpsMsg;
+  };
+  const urls = [];
+  const thumb = ph => { const u = URL.createObjectURL(ph.blob); urls.push(u); return u; };
+  const drawThumbs = () => {
+    const s = photoSummary(list);
+    $('#phThumbs').innerHTML = list.length
+      ? `<div class="lbl2">이 건 사진 ${s.n}장 · 상차 ${s.load} · 배송지 ${s.site}</div><div class="chips scroll">${list.map(ph => `<button class="th" data-view="${ph.id}"><img src="${thumb(ph)}" alt=""><span>${kindLabel(ph.kind)}</span></button>`).join('')}</div>`
+      : `<div class="lbl2">아직 사진이 없어요. 사진 아래에 시간·주소·GPS가 들어가요.</div>`;
+  };
+  const after = async ph => {
+    await putPhoto(ph);
+    list.push(ph); drawThumbs();
+    S.pc[p.id] = (S.pc[p.id] || 0) + 1; S.pall = (S.pall || 0) + 1;
+    if (D.prefs.photoSave !== 0) saveBlob(ph.name, ph.blob);
+    if ((S.pall || 0) <= 1) askPersist();
+    beep(true);
+    const f = $('#phFlash'); if (f) { f.classList.remove('on'); void f.offsetWidth; f.classList.add('on'); }
+    toast(`${kindLabel(ph.kind)} 사진 저장${gpsOk(gps) ? '' : ' (GPS 없이)'}`);
+  };
+  const make = async getBlob => {
+    if (busy) return; busy = true;
+    try {
+      const t = Date.now(), g = gpsOk(gps) ? { lat: gps.lat, lng: gps.lng, acc: gps.acc } : null;
+      const shot = { t, kind, gps: g, a: p.a, p: p.p, w: p.w };
+      const blob = await getBlob(shot);
+      const n = list.filter(x => Math.floor(x.t / 1000) === Math.floor(t / 1000)).length;
+      await after({ id: uid(), pid: p.id, kind, t, gps: g, name: photoName(shot, n), blob });
+    } catch (e) { beep(false); toast('사진 저장 실패: ' + (e?.message || e)); }
+    busy = false;
+  };
+  const view = id => {
+    const ph = list.find(x => x.id === id); const v = $('#phView');
+    if (!ph) { viewing = null; v.hidden = true; v.innerHTML = ''; return; }
+    viewing = ph;
+    v.hidden = false;
+    v.innerHTML = `<img src="${thumb(ph)}" alt="">
+      <div class="addr">${kindLabel(ph.kind)} · ${fmtTime(ph.t)}${ph.gps ? ' · ' + fmtGps(ph.gps) : ' · GPS 없음'}</div>
+      <div class="row"><button class="btn" data-pv="save">갤러리 저장</button><button class="btn" data-pv="share">보내기</button><button class="btn warn" data-pv="del">삭제</button></div>
+      <div class="row"><button class="btn main" data-pv="close">사진 닫기</button></div>`;
+  };
+  dlg.onclick = async e => {
+    const k = e.target.closest('[data-kind]'); if (k) return setKind(k.dataset.kind);
+    const th = e.target.closest('[data-view]'); if (th) return view(th.dataset.view);
+    const pv = e.target.closest('[data-pv]'); if (!pv || !viewing) return;
+    const ph = viewing, a = pv.dataset.pv;
+    if (a === 'close') return view(null);
+    if (a === 'save') { saveBlob(ph.name, ph.blob); return toast('Download 폴더(갤러리)에 저장'); }
+    if (a === 'share') {
+      const file = new File([ph.blob], ph.name, { type: 'image/jpeg' });
+      if (navigator.canShare?.({ files: [file] })) return navigator.share({ files: [file] }).catch(() => {});
+      saveBlob(ph.name, ph.blob); return toast('보내기가 안 되는 브라우저라 저장했어요');
+    }
+    if (a === 'del') {
+      if (!pv.dataset.arm) { pv.dataset.arm = 1; pv.textContent = '한 번 더 누르면 삭제'; return; }
+      await delPhoto(ph.id).catch(() => {});
+      list = list.filter(x => x.id !== ph.id);
+      S.pc[p.id] = Math.max(0, (S.pc[p.id] || 1) - 1); S.pall = Math.max(0, (S.pall || 1) - 1);
+      view(null); drawThumbs(); toast('앱에서 지웠어요 (갤러리에 저장된 건 그대로)');
+    }
+  };
+  $('#phShot').onclick = () => {
+    const v = $('#phVid');
+    if (!cam || !v.videoWidth) return toast('카메라가 아직 안 켜졌어요 — 📁 버튼으로 찍어도 돼요');
+    make(shot => shootVideo(v, shot));
+  };
+  $('#phFile').onclick = () => { picking = true; }; // 기본 카메라가 열리면 앱이 숨겨지는데, 그때 창을 닫지 않게
+  $('#phFile').onchange = e => { picking = false; const f = e.target.files[0]; e.target.value = ''; if (f) make(shot => stampFile(f, shot)); };
+  $('#phTorch').onclick = () => { torchOn = !torchOn; cam?.torch?.(torchOn); $('#phTorch').classList.toggle('on', torchOn); };
+  $('#phClose').onclick = () => dlg.close();
+  const onHide = () => {
+    if (!document.hidden) { setTimeout(() => { picking = false; }, 1500); return; }
+    if (!busy && !picking) dlg.close();
+  };
+  document.addEventListener('visibilitychange', onHide);
+  dlg.onclose = () => {
+    cam?.stop(); cam = null; stopGps();
+    document.removeEventListener('visibilitychange', onHide);
+    urls.forEach(u => URL.revokeObjectURL(u));
+    dlg.innerHTML = ''; dlg.onclick = null;
+    render();
+  };
+  setKind(kind); showGps();
+  dlg.showModal();
+  stopGps = watchGps(g => { gps = g; showGps(); }, m => { gpsMsg = m; showGps(); });
+  photosOf(p.id).then(l => { list = l; drawThumbs(); }).catch(() => drawThumbs());
+  drawThumbs();
+  startCamera($('#phVid'))
+    .then(c => {
+      if (!dlg.open) return c.stop();
+      cam = c; $('#phCamMsg').hidden = true;
+      if (c.torch) $('#phTorch').hidden = false;
+    })
+    .catch(e => {
+      const m = e && e.name === 'NotAllowedError' ? '카메라 권한이 꺼져 있어요. 주소창 왼쪽 자물쇠 → 권한 → 카메라 허용' : (e?.message || '카메라를 못 켰어요');
+      $('#phCamMsg').textContent = m + ' — 📁 버튼으로 기본 카메라를 써도 돼요';
     });
 }
 
@@ -567,8 +698,11 @@ async function copyText(t) {
 }
 
 function download(name, text, type) {
+  saveBlob(name, new Blob([text], { type }));
+}
+function saveBlob(name, blob) {
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([text], { type }));
+  a.href = URL.createObjectURL(blob);
   a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
@@ -590,6 +724,9 @@ function renderRate() {
     <label class="f"><span>길찾기 앱</span><select id="navApp">${NAV_APPS.map(a => `<option value="${a.k}" ${(D.prefs.nav || 'kakao') === a.k ? 'selected' : ''}>${a.label}</option>`).join('')}</select></label>
     <label class="f"><span>문자 기본 내용 — {이름} {날짜} {시간} {제품} {주소} 는 자동으로 바뀌어요</span><textarea id="smsTpl" rows="3">${esc(D.prefs.sms || DEFAULT_SMS)}</textarea></label>
     <div class="row"><button class="btn sm" id="smsReset">문자 기본값으로</button></div>
+    <h3>사진</h3>
+    <label class="check"><input type="checkbox" id="phSave" ${D.prefs.photoSave === 0 ? '' : 'checked'}> 찍을 때 휴대폰(갤러리 › Download)에도 바로 저장</label>
+    <p class="addr" id="phInfo">사진 저장 공간 확인 중…</p>
     <h3>데이터</h3>
     <p class="addr">휴대폰에만 저장돼요. 가끔 내보내기로 백업해 두세요. 예전 기록장(아티팩트)에서 내보낸 JSON도 가져올 수 있어요.</p>
     <div class="row"><button class="btn" id="exp">내보내기 (JSON)</button><label class="btn">가져오기<input id="imp" type="file" accept="application/json,.json" hidden></label></div>`;
@@ -599,6 +736,12 @@ function renderRate() {
   document.querySelectorAll('[data-pd]').forEach(b => b.onclick = () => { D.presets.splice(+b.dataset.pd, 1); commit(); });
   $('#navApp').onchange = e => { D.prefs.nav = e.target.value; commit(); toast('길찾기: ' + e.target.selectedOptions[0].text); };
   $('#smsTpl').onchange = e => { D.prefs.sms = e.target.value.trim(); commit(); toast('문자 내용 저장'); };
+  $('#phSave').onchange = e => { D.prefs.photoSave = e.target.checked ? 1 : 0; commit(); };
+  storageInfo().then(si => {
+    const el = $('#phInfo'); if (!el) return;
+    const mb = n => (n / 1048576).toFixed(n < 1048576 * 10 ? 1 : 0) + 'MB';
+    el.textContent = `앱 안 사진 ${S.pall}장 · 쓰는 공간 ${mb(si.used)}${si.quota ? ' / 한도 ' + mb(si.quota) : ''}${si.persisted ? ' · 자동 삭제 안 됨' : ''}. 사진은 이 휴대폰에만 있어요 (JSON 내보내기에 안 들어감).`;
+  });
   $('#smsReset').onclick = () => { delete D.prefs.sms; commit(); };
   $('#addPreset').onclick = () => { D.presets.push({ n: '새 제품', fee: 0 }); commit(); };
   $('#exp').onclick = () => download(`배송정산_백업_${today()}.json`, exportJSON(D), 'application/json');
@@ -675,3 +818,4 @@ $('#qres').onclick = e => {
 $('#ocrFile').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) ocr(f); };
 
 render();
+refreshCounts();
