@@ -177,3 +177,4 @@ a.chip{text-decoration:none;color:var(--ink)}
 .pview img{width:100%;max-height:68vh;object-fit:contain;background:#111;border-radius:12px}
 .pview .row .btn{flex:1}
 .scan.shoot{position:relative}
+.scan .raw{font-size:13px;color:var(--mut);margin-top:4px;overflow-wrap:anywhere}.scan .raw b{color:var(--ink);font-variant-numeric:tabular-nums}

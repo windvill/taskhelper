@@ -248,6 +248,7 @@ function openScan() {
     <div class="sh"><b>상차 스캔 · ${dlabel(S.pd)}</b><span class="sp"></span><span id="scCount"></span></div>
     <div class="cam"><video id="scVid" playsinline muted></video><i class="aim"></i><div id="scCamMsg" class="cmsg">카메라 켜는 중…</div></div>
     <div id="scRes" class="sres">박스 바코드를 가운데 줄에 맞추세요</div>
+    <div id="scRaw" class="raw"></div>
     <div id="scPick"></div>
     <div class="row man"><input id="scNum" type="text" inputmode="numeric" maxlength="20" placeholder="운송장 끝 4자리"><button class="btn" id="scGo">상차</button></div>
     <div id="scLeft"></div>
@@ -271,8 +272,11 @@ function openScan() {
     show(`✓ ${label(p)}${where}<br><b>박스 ${r.lb}/${r.bxn}</b>${r.res === 'grew' ? ' · 박스 수를 ' + r.bxn + '개로 늘렸어요' : ''}${r.lb >= r.bxn ? ' · 상차 완료' : ''}`, 'good');
     commit(); refresh();
   };
+  const raws = [];
   const handle = (code, manual) => {
     pending = null; $('#scPick').innerHTML = '';
+    // 바코드 안에 실제로 뭐가 들어 있는지 보이게 (라벨마다 운송장·주문번호가 어디 있는지 확인용). 최근 3개.
+    if (!manual) { raws.unshift(code); raws.length = Math.min(raws.length, 3); $('#scRaw').innerHTML = '읽은 값: ' + raws.map(r => `<b>${esc(r)}</b>`).join(' · '); }
     let { hits } = matchCode(code, day());
     let other = false;
     if (!hits.length) { hits = matchCode(code, D.plans.filter(p => p.d !== S.pd)).hits; other = hits.length > 0; }
