@@ -882,7 +882,9 @@ function renderRate() {
   $('#navApp').onchange = e => { D.prefs.nav = e.target.value; commit(); toast('길찾기: ' + e.target.selectedOptions[0].text); };
   $('#smsTpl').onchange = e => { D.prefs.sms = e.target.value.trim(); commit(); toast('문자 내용 저장'); };
   renderCloud();
-  $('#loadAddr').onchange = e => { const v = e.target.value.trim(); if (v) D.prefs.loadAddr = v; else delete D.prefs.loadAddr; commit(); toast(v ? '상차지 주소 저장' : '상차지 주소 지움'); };
+  // 칠 때마다 바로 저장 (다시 그리지 않음 — 화면이 바뀌어도 글자가 안 날아가게). 칸에서 나가면 한 번 알림.
+  $('#loadAddr').oninput = e => { const v = e.target.value.trim(); if (v) D.prefs.loadAddr = v; else delete D.prefs.loadAddr; save(D); syncSoon(3000); };
+  $('#loadAddr').onchange = e => toast(e.target.value.trim() ? '상차지 주소 저장' : '상차지 주소 지움');
   $('#phSave').onchange = e => { D.prefs.photoSave = e.target.checked ? 1 : 0; commit(); };
   storageInfo().then(si => {
     const el = $('#phInfo'); if (!el) return;
