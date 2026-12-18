@@ -388,9 +388,11 @@ async function openMap() {
   // 동선: 내 위치 → 남은 곳 순서대로 점선
   const drawLine = () => {
     if (!map) return;
-    const pts = leftStops(stops).map(s => [s.lat, s.lng]);
-    if (me) pts.unshift([me.lat, me.lng]);
-    line?.remove(); line = pts.length > 1 ? L.polyline(pts, { color: '#d93b30', weight: 4, opacity: .7, dashArray: '8 8' }).addTo(map) : null;
+    // 다 끝난 날이면 그날 순서 전체를 회색으로
+    const left = leftStops(stops), all = !left.length;
+    const pts = (all ? stops.filter(s => s.lat != null) : left).map(s => [s.lat, s.lng]);
+    if (me && !all) pts.unshift([me.lat, me.lng]);
+    line?.remove(); line = pts.length > 1 ? L.polyline(pts, { color: all ? '#888' : '#d93b30', weight: 4, opacity: .7, dashArray: '8 8' }).addTo(map) : null;
   };
   const fit = () => {
     const pts = stops.filter(s => s.lat != null).map(s => [s.lat, s.lng]);
