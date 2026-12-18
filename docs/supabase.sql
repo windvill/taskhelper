@@ -15,7 +15,7 @@ create index if not exists recs_user_updated on public.recs (user_id, updated_at
 
 -- 고친 시각은 항상 서버 시계로 (두 휴대폰 시계가 달라도 순서가 맞게)
 create or replace function public.recs_touch() returns trigger
-language plpgsql as $$
+language plpgsql set search_path = '' as $$
 begin
   new.updated_at := clock_timestamp();
   return new;
@@ -27,7 +27,7 @@ create trigger recs_touch before insert or update on public.recs
 alter table public.recs enable row level security;
 drop policy if exists "본인 것만" on public.recs;
 create policy "본인 것만" on public.recs for all to authenticated
-  using (user_id = auth.uid()) with check (user_id = auth.uid());
+  using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
 
 -- 2) 사진 파일: 비공개 버킷 photos, 경로 = <내 user id>/<사진 id>.jpg
 insert into storage.buckets (id, name, public)
@@ -39,10 +39,10 @@ drop policy if exists "사진 본인 것만 올리기" on storage.objects;
 drop policy if exists "사진 본인 것만 고치기" on storage.objects;
 drop policy if exists "사진 본인 것만 지우기" on storage.objects;
 create policy "사진 본인 것만 읽기" on storage.objects for select to authenticated
-  using (bucket_id = 'photos' and (storage.foldername(name))[1] = auth.uid()::text);
+  using (bucket_id = 'photos' and (storage.foldername(name))[1] = (select auth.uid())::text);
 create policy "사진 본인 것만 올리기" on storage.objects for insert to authenticated
-  with check (bucket_id = 'photos' and (storage.foldername(name))[1] = auth.uid()::text);
+  with check (bucket_id = 'photos' and (storage.foldername(name))[1] = (select auth.uid())::text);
 create policy "사진 본인 것만 고치기" on storage.objects for update to authenticated
-  using (bucket_id = 'photos' and (storage.foldername(name))[1] = auth.uid()::text);
+  using (bucket_id = 'photos' and (storage.foldername(name))[1] = (select auth.uid())::text);
 create policy "사진 본인 것만 지우기" on storage.objects for delete to authenticated
-  using (bucket_id = 'photos' and (storage.foldername(name))[1] = auth.uid()::text);
+  using (bucket_id = 'photos' and (storage.foldername(name))[1] = (select auth.uid())::text);
