@@ -46,7 +46,7 @@ export function osmText(j) {
   if (!s && j?.display_name) {
     s = j.display_name.split(',').map(x => x.trim()).filter(x => x && x !== '대한민국' && !/^\d{5}$/.test(x)).reverse().join(' ');
   }
-  const name = j?.name && !uniq.includes(j.name) && j.name !== a.road ? ` (${j.name})` : '';
+  const name = j?.name && /[가-힣]/.test(j.name) && !uniq.includes(j.name) && j.name !== a.road ? ` (${j.name})` : '';
   return s ? s + name : '';
 }
 
