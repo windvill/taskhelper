@@ -351,7 +351,7 @@ function openPhoto(p) {
     el.className = 'gps ' + (ok ? 'ok' : 'no');
     el.textContent = ok ? `📍 ±${Math.round(gps.acc)}m${here ? ' · ' + here : ''}` : '📍 ' + gpsMsg;
   };
-  // 찍은 곳 주소: 좌표가 30m 넘게 바뀌었을 때만 다시 묻는다 (상차 사진에 넣음)
+  // 찍은 곳 주소: 좌표가 30m 넘게 바뀌었을 때만 다시 묻는다 (상차·배송지 사진 모두에 넣음)
   let asking = false;
   const lookup = async () => {
     if (asking || !gpsOk(gps)) return;
@@ -388,7 +388,7 @@ function openPhoto(p) {
     if (busy) return; busy = true;
     try {
       const t = Date.now(), g = gpsOk(gps) ? { lat: gps.lat, lng: gps.lng, acc: gps.acc } : null;
-      const shot = { t, kind, gps: g, a: kind === 'load' ? (here || D.prefs.loadAddr || '') : p.a, p: p.p, w: p.w };
+      const shot = { t, kind, gps: g, here, a: kind === 'load' ? (D.prefs.loadAddr || '') : p.a, p: p.p, w: p.w };
       const blob = await getBlob(shot);
       const n = list.filter(x => Math.floor(x.t / 1000) === Math.floor(t / 1000)).length;
       await after({ id: uid(), pid: p.id, kind, t, gps: g, name: photoName(shot, n), blob });
