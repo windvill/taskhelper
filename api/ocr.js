@@ -9,7 +9,7 @@ const PROMPT = `이 사진은 가구 배송 기사가 받은 "사전배송목록
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'POST only' });
   const key = process.env.ANTHROPIC_API_KEY;
-  if (!key) return res.status(500).json({ error: 'ANTHROPIC_API_KEY 가 설정되지 않았습니다' });
+  if (!key) return res.status(500).json({ error: '사진 읽기는 아직 준비 중이에요 (API 키 필요) — [직접 추가]로 넣어 주세요' });
 
   const { image, mediaType } = req.body || {};
   if (!image) return res.status(400).json({ error: 'image(base64) 필요' });
