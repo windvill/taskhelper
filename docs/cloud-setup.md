@@ -11,11 +11,16 @@
 - 로그인(브라우저 창)은 사용자가 직접 한다. 창이 뜨면 무엇을 누르면 되는지 한 줄로 안내.
 - 고객 데이터 삭제·되돌릴 수 없는 일은 먼저 묻는다.
 
+## 지금 상태 (12/18)
+- Supabase 프로젝트 **taskhelper** 만들어 둠 (조직 windvill's Org, Free, 서울 ap-northeast-2, ref `vczkywqjqawsdpatdksz`). **새로 만들지 말고 이걸 쓴다.**
+- 예전 프로젝트 "windvill's Project"(싱가포르, 일시정지)는 건드리지 않는다.
+- `docs/supabase.sql` 은 **아직 실행 안 됨** (커넥터 확인 창 시간 초과).
+- Vercel 환경 변수 아직 없음.
+
 ## 할 일
 1. 준비: Node 18+ 와 git 확인, 저장소 클론(이미 있으면 `git pull`).
 2. **Supabase**
-   - Supabase CLI(`npx supabase …`)로 로그인 → 사용자의 조직에 프로젝트 `taskhelper` 생성 (지역 **Seoul, ap-northeast-2**, **Free**). DB 비밀번호는 무작위로 만들고 사용자에게 "비밀번호 관리 앱에 저장"하라고 한 번만 보여 준다(파일로 남기지 않음).
-   - 이미 `taskhelper` 프로젝트가 있으면 새로 만들지 말고 그걸 쓴다.
+   - Supabase 커넥터(MCP)가 있으면 그걸 쓰고, 없으면 Supabase CLI(`npx supabase login`, 사용자가 브라우저에서 로그인)로 위 프로젝트에 연결.
    - [`docs/supabase.sql`](supabase.sql) 을 그 프로젝트에 실행 (표 `recs`, 버킷 `photos`, RLS). 여러 번 실행해도 안전하게 짜여 있음.
    - 인증 설정: 이메일 로그인 켜기, **이메일 확인(Confirm email) 끄기**. (Management API `PATCH /v1/projects/{ref}/config/auth` 의 `mailer_autoconfirm: true` 등, 안 되면 대시보드 위치를 안내)
    - 프로젝트 URL과 공개 키 확인.
