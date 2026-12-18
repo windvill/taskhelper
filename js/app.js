@@ -371,7 +371,7 @@ function openPhoto(p) {
     if (busy) return; busy = true;
     try {
       const t = Date.now(), g = gpsOk(gps) ? { lat: gps.lat, lng: gps.lng, acc: gps.acc } : null;
-      const shot = { t, kind, gps: g, a: p.a, p: p.p, w: p.w };
+      const shot = { t, kind, gps: g, a: kind === 'load' ? (D.prefs.loadAddr || '') : p.a, p: p.p, w: p.w };
       const blob = await getBlob(shot);
       const n = list.filter(x => Math.floor(x.t / 1000) === Math.floor(t / 1000)).length;
       await after({ id: uid(), pid: p.id, kind, t, gps: g, name: photoName(shot, n), blob });
@@ -869,6 +869,7 @@ function renderRate() {
     <h3>클라우드 (두 폰 같이 쓰기)</h3>
     <div id="cloudBox"></div>
     <h3>사진</h3>
+    <label class="f"><span>상차지 주소 — 상차 사진 아래에 들어가요 (비우면 GPS만)</span><input id="loadAddr" class="search" style="margin:0" placeholder="예: ○○시 ○○구 ○○로 12 (○○물류)" value="${esc(D.prefs.loadAddr || '')}"></label>
     <label class="check"><input type="checkbox" id="phSave" ${D.prefs.photoSave === 0 ? '' : 'checked'}> 찍을 때 휴대폰(갤러리 › Download)에도 바로 저장</label>
     <p class="addr" id="phInfo">사진 저장 공간 확인 중…</p>
     <h3>데이터</h3>
@@ -881,6 +882,7 @@ function renderRate() {
   $('#navApp').onchange = e => { D.prefs.nav = e.target.value; commit(); toast('길찾기: ' + e.target.selectedOptions[0].text); };
   $('#smsTpl').onchange = e => { D.prefs.sms = e.target.value.trim(); commit(); toast('문자 내용 저장'); };
   renderCloud();
+  $('#loadAddr').onchange = e => { const v = e.target.value.trim(); if (v) D.prefs.loadAddr = v; else delete D.prefs.loadAddr; commit(); toast(v ? '상차지 주소 저장' : '상차지 주소 지움'); };
   $('#phSave').onchange = e => { D.prefs.photoSave = e.target.checked ? 1 : 0; commit(); };
   storageInfo().then(si => {
     const el = $('#phInfo'); if (!el) return;
