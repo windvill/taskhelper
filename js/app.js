@@ -446,7 +446,7 @@ const distM = (a, b) => { const r = Math.PI / 180, x = (b.lng - a.lng) * r * Mat
 function openPhoto(p) {
   if (!p) return;
   const dlg = $('#scanDlg');
-  let here = '', hereAt = null, geoFail = 0, cam = null, torchOn = false, gps = null, gpsMsg = '위치 찾는 중…', stopGps = () => {}, busy = false, picking = false, list = [], viewing = null;
+  let here = '', hereAt = null, geoFail = 0, cam = null, torchOn = false, gps = null, gpsMsg = '위치 찾는 중…', stopGps = () => {}, busy = false, picking = false, list = [], viewing = null, sel = null; // sel: 골라서 보내기 중이면 고른 사진 id Set
   let kind = defaultKind(p, loaded(p) >= boxes(p));
   dlg.innerHTML = `<div class="scan shoot">
     <div class="sh"><b>사진 · ${esc(p.c) || '(이름 없음)'}</b><span class="sp"></span><span class="addr">${esc(p.p) || ''}</span></div>
@@ -483,7 +483,10 @@ function openPhoto(p) {
   const drawThumbs = () => {
     const s = photoSummary(list);
     $('#phThumbs').innerHTML = list.length
-      ? `<div class="lbl2">이 건 사진 ${s.n}장 · 상차 ${s.load} · 배송지 ${s.site}</div><div class="chips scroll">${list.map(ph => `<button class="th" data-view="${ph.id}">${ph.blob ? `<img src="${thumb(ph)}" alt="">` : '<i class="wait">☁</i>'}<span>${kindLabel(ph.kind)}</span></button>`).join('')}</div>`
+      ? `<div class="lbl2">${sel ? `보낼 사진을 누르세요 · ${sel.size}장 고름` : `이 건 사진 ${s.n}장 · 상차 ${s.load} · 배송지 ${s.site}`}</div><div class="chips scroll">${list.map(ph => `<button class="th${sel?.has(ph.id) ? ' pick' : ''}" data-view="${ph.id}">${ph.blob ? `<img src="${thumb(ph)}" alt="">` : '<i class="wait">☁</i>'}<span>${kindLabel(ph.kind)}</span>${sel ? `<b class="ck">${sel.has(ph.id) ? '✓' : ''}</b>` : ''}</button>`).join('')}</div>`
+        + (sel
+          ? `<div class="row"><button class="btn main" data-ms="send" ${sel.size ? '' : 'disabled'}>${sel.size}장 한 번에 보내기</button><button class="btn" data-ms="all">${sel.size === list.length ? '모두 빼기' : '모두 고르기'}</button><button class="btn" data-ms="off">취소</button></div>`
+          : list.length > 1 ? `<div class="row"><button class="btn" data-ms="sendall">📤 ${list.length}장 모두 보내기</button><button class="btn" data-ms="on">골라서 보내기</button></div>` : '')
       : `<div class="lbl2">아직 사진이 없어요. 사진 아래에 시간·주소·GPS가 들어가요.</div>`;
   };
   const after = async ph => {
@@ -533,18 +536,39 @@ function openPhoto(p) {
       <div class="row"><button class="btn" data-pv="save">갤러리 저장</button><button class="btn" data-pv="share">보내기</button><button class="btn warn" data-pv="del">삭제</button></div>
       <div class="row"><button class="btn main" data-pv="close">사진 닫기</button></div>`;
   };
+  // 여러 장 한 번에 보내기 (카톡 등). 다른 폰 사진 중 아직 못 받은 건 빼고 보낸다.
+  const shareMany = phs => {
+    const ok = phs.filter(x => x.blob).sort((a, b) => a.t - b.t);
+    if (!ok.length) return toast('보낼 사진이 아직 안 받아졌어요');
+    const files = ok.map(x => new File([x.blob], x.name, { type: 'image/jpeg' }));
+    const skip = phs.length - ok.length;
+    if (navigator.canShare?.({ files })) {
+      if (skip) toast(`다른 폰 사진 ${skip}장은 아직 못 받아서 빼고 보내요`);
+      return navigator.share({ files }).then(() => { if (sel) { sel = null; drawThumbs(); } }).catch(() => {});
+    }
+    ok.forEach(x => saveBlob(x.name, x.blob));
+    toast(`보내기가 안 되는 브라우저라 ${ok.length}장 저장했어요`);
+  };
   dlg.onclick = async e => {
     const k = e.target.closest('[data-kind]'); if (k) return setKind(k.dataset.kind);
-    const th = e.target.closest('[data-view]'); if (th) return view(th.dataset.view);
+    const ms = e.target.closest('[data-ms]');
+    if (ms) {
+      const a = ms.dataset.ms;
+      if (a === 'sendall') return shareMany(list);
+      if (a === 'on') { sel = new Set(); view(null); }
+      if (a === 'off') sel = null;
+      if (a === 'all') sel = sel.size === list.length ? new Set() : new Set(list.map(x => x.id));
+      if (a === 'send') return shareMany(list.filter(x => sel.has(x.id)));
+      return drawThumbs();
+    }
+    const th = e.target.closest('[data-view]');
+    if (th && sel) { const id = th.dataset.view; sel.has(id) ? sel.delete(id) : sel.add(id); return drawThumbs(); }
+    if (th) return view(th.dataset.view);
     const pv = e.target.closest('[data-pv]'); if (!pv || !viewing) return;
     const ph = viewing, a = pv.dataset.pv;
     if (a === 'close') return view(null);
     if (a === 'save') { saveBlob(ph.name, ph.blob); return toast('Download 폴더(갤러리)에 저장'); }
-    if (a === 'share') {
-      const file = new File([ph.blob], ph.name, { type: 'image/jpeg' });
-      if (navigator.canShare?.({ files: [file] })) return navigator.share({ files: [file] }).catch(() => {});
-      saveBlob(ph.name, ph.blob); return toast('보내기가 안 되는 브라우저라 저장했어요');
-    }
+    if (a === 'share') return shareMany([ph]);
     if (a === 'del') {
       if (!pv.dataset.arm) { pv.dataset.arm = 1; pv.textContent = '한 번 더 누르면 삭제'; return; }
       await delPhoto(ph.id).catch(() => {});

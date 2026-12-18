@@ -195,3 +195,7 @@ a.chip{text-decoration:none;color:var(--ink)}
 .pin{width:30px;height:30px;border-radius:50%;background:var(--kraft,#b98a55);color:#fff;font-weight:800;font-size:15px;display:flex;align-items:center;justify-content:center;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4)}
 .pin.next{background:#d93b30;transform:scale(1.2)}
 .pin.done{background:#9a9a9a;opacity:.75}
+/* 사진 여러 장 고르기 */
+.th.pick{outline:3px solid var(--blue);outline-offset:-3px}
+.th .ck{position:absolute;top:4px;right:4px;width:24px;height:24px;border-radius:50%;border:2px solid #fff;background:rgba(0,0,0,.35);color:#fff;font-size:15px;line-height:20px;text-align:center}
+.th.pick .ck{background:var(--blue)}
