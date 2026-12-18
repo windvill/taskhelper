@@ -31,9 +31,10 @@ const last4 = w => String(w || '').replace(/\D/g, '').slice(-4);
 // shot: { t, kind, gps, a(주소), p(제품), w(운송장) }
 export function stampLines(shot) {
   const lines = [`${fmtTime(shot.t)}  ·  ${kindLabel(shot.kind)}`];
-  if (shot.a) lines.push(String(shot.a).trim());
+  // 상차 사진은 공장·창고에서 찍으므로 고객 주소는 "보낼 곳"으로 적는다 (찍은 곳으로 오해하지 않게)
+  if (shot.a) lines.push((shot.kind === 'load' ? '보낼 곳: ' : '') + String(shot.a).trim());
   const g = fmtGps(shot.gps);
-  lines.push(g ? `GPS ${g}` : 'GPS 위치 없음');
+  lines.push(g ? `찍은 곳 GPS ${g}` : 'GPS 위치 없음');
   const info = [shot.p && String(shot.p).trim(), last4(shot.w) && `운송장 …${last4(shot.w)}`].filter(Boolean).join('  ·  ');
   if (info) lines.push(info);
   return lines;
