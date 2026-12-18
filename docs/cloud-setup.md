@@ -16,7 +16,7 @@
 - 예전 프로젝트 "windvill's Project"(싱가포르, 일시정지)는 건드리지 않는다.
 - `docs/supabase.sql` **적용됨** (마이그레이션 `taskhelper_recs_photos_rls`, 표·버킷·RLS 확인).
 - Vercel 환경 변수 `SUPABASE_URL`·`SUPABASE_ANON_KEY`(공개 키) **들어감**, `/api/config` → ok:true.
-- 이메일 확인 꺼짐(12/18 확인). 남은 것: 두 폰 로그인 후 새 가입 막기.
+- 이메일 확인 꺼짐, 두 폰 로그인, 새 가입 막음 — 12/18 확인. 연결 작업 끝.
 
 ## 할 일
 1. 준비: Node 18+ 와 git 확인, 저장소 클론(이미 있으면 `git pull`).
