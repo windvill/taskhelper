@@ -12,7 +12,7 @@ export function stable(v) {
 }
 
 const LISTS = { plan: 'plans', item: 'items' };
-export const META_KEYS = ['rates', 'presets', 'co', 'prefs'];
+export const META_KEYS = ['rates', 'presets', 'co', 'prefs', 'stl'];
 export const keyOf = (kind, id) => kind + ':' + id;
 
 // 지금 데이터 → { 'plan:id': {kind,id,data} ... , 'meta:main': ... }

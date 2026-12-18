@@ -60,7 +60,7 @@
 - 최근 정산서 > 이전 정산서 > 품목별 단가표
 
 ## 클라우드 (Supabase, `docs/supabase.sql`)
-- `recs` 표 한 줄 = 예정 1건(kind=plan) / 기록 1건(item) / 사진 정보 1장(photo) / 설정 묶음(meta: rates·presets·co·prefs). data에 앱 객체 그대로(jsonb), deleted=지움 표시, updated_at은 서버 시계
+- `recs` 표 한 줄 = 예정 1건(kind=plan) / 기록 1건(item) / 사진 정보 1장(photo) / 설정 묶음(meta: rates·presets·co·prefs·stl). data에 앱 객체 그대로(jsonb), deleted=지움 표시, updated_at은 서버 시계
 - 사진 파일: 비공개 버킷 `photos/<user id>/<사진 id>.jpg`
 - RLS: 로그인한 본인 줄·파일만. 휴대폰에는 마지막으로 맞춘 모습(`fd-sync-<user id>`)을 두고 달라진 것만 올린다
 - 사진(IndexedDB) 추가 칸: up=1 올림 끝, blob=null 이면 다른 폰 사진(볼 때 받음)
