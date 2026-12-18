@@ -14,8 +14,9 @@
 ## 지금 상태 (12/18)
 - Supabase 프로젝트 **taskhelper** 만들어 둠 (조직 windvill's Org, Free, 서울 ap-northeast-2, ref `vczkywqjqawsdpatdksz`). **새로 만들지 말고 이걸 쓴다.**
 - 예전 프로젝트 "windvill's Project"(싱가포르, 일시정지)는 건드리지 않는다.
-- `docs/supabase.sql` 은 **아직 실행 안 됨** (커넥터 확인 창 시간 초과).
-- Vercel 환경 변수 아직 없음.
+- `docs/supabase.sql` **적용됨** (마이그레이션 `taskhelper_recs_photos_rls`, 표·버킷·RLS 확인).
+- Vercel 환경 변수 `SUPABASE_URL`·`SUPABASE_ANON_KEY`(공개 키) **들어감**, `/api/config` → ok:true.
+- 남은 것: 이메일 확인 끄기 확인, 두 폰 로그인 후 새 가입 막기.
 
 ## 할 일
 1. 준비: Node 18+ 와 git 확인, 저장소 클론(이미 있으면 `git pull`).
