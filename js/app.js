@@ -7,6 +7,8 @@ import { KINDS, kindLabel, fmtTime, fmtGps, gpsOk, photoName, defaultKind, photo
 import { putPhoto, delPhoto, photosOf, photoCounts, storageInfo, askPersist } from './photodb.js';
 import { startCamera, watchGps, shootVideo, stampFile } from './camera.js';
 import { cloud, initCloud, syncSoon, syncNow, login, signup, logout, fetchPhotoBlob, photoDeleted, cloudLabel } from './cloud.js';
+import { readTable, readDelimited } from './xlsx.js';
+import { parseRows, mainMonth, reconcile, issueText, kindName } from './settle.js';
 import { NAV_APPS, DEFAULT_SMS, phones, fmtPhone, telHref, smsHref, fillSms, navHref, isAndroid } from './contact.js';
 
 const D = load();
@@ -685,7 +687,10 @@ function renderSet() {
   <label class="f"><span>회사 정산서 금액 (받으면 입력)</span><input id="coAmt" type="number" inputmode="numeric" value="${co ?? ''}"></label>
   ${co ? `<div class="card">차이: <b>${won(co - s.total)}</b> ${co - s.total === 0 ? '— 일치' : co > s.total ? '— 회사가 더 많음' : '— 내 기록이 더 많음 (누락 확인)'}</div>` : ''}
   <div class="row"><button class="btn" id="cpSum">요약 복사</button><button class="btn" id="cpSheet">엑셀 붙여넣기용 복사</button><button class="btn" id="dlCsv">CSV 저장</button></div>
-  <textarea id="cpOut" class="cpout" rows="6" readonly hidden></textarea>`;
+  <textarea id="cpOut" class="cpout" rows="6" readonly hidden></textarea>
+  <h3>회사 정산서 대조</h3>
+  <div id="stlBox">${stlHtml()}</div>`;
+  stlBind();
   $('#coAmt').onchange = e => { const v = e.target.value; v === '' ? delete D.co[S.ym] : D.co[S.ym] = +v; commit(); };
   $('#cpSum').onclick = () => {
     const t = `${S.ym} 정산\n건수 ${s.n}건 · 근무 ${s.days.size}일\n설치비 ${won(s.fee)}\n양중비 ${won(s.la)} (${s.lifts}건)\n내림 ${won(s.da)}\n조립 ${won(s.aa)}\n합계 ${won(s.total)}`;
@@ -703,6 +708,88 @@ function renderSet() {
     });
     const csv = '﻿' + [head, ...rows].map(r => r.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
     download(`정산_${S.ym}.csv`, csv, 'text/csv');
+  };
+}
+
+// ---------- 정산 대조 ----------
+// 회사 정산서(엑셀)를 넣으면 이 달 기록과 주문번호·운송장으로 맞춰 빠진 건·양중/내림 누락·단가 차이를 보여 준다.
+function stlRes() {
+  const st = (D.stl || {})[S.ym];
+  return st ? reconcile(monthItems(), D.items, st.rows, i => calc(i, D.rates)) : null;
+}
+function stlHtml() {
+  const st = (D.stl || {})[S.ym];
+  const pick = `<div class="row"><label class="btn main">정산서 파일 넣기<input id="stlFile" type="file" accept=".xlsx,.csv,.tsv,.txt,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" hidden></label><button class="btn" id="stlPasteBtn">붙여넣기</button></div>
+    <div id="stlPaste" hidden><textarea id="stlTxt" class="cpout" rows="5" placeholder="엑셀에서 머리줄(Date, 구분, Ordernumber, Invoicenumber, 비용…)까지 같이 복사해 붙여넣기"></textarea><button class="btn main" id="stlGo" style="width:100%">대조하기</button></div>`;
+  if (!st) return `<p class="addr">매달 받는 정산서 엑셀(.xlsx)을 넣으면 내 기록과 주문번호·운송장으로 맞춰 봐요. 휴대폰 안에서만 읽고 어디에도 안 올려요.</p>${pick}`;
+  const r = stlRes(), cn = r.count;
+  const nm = it => `<b>${esc(it.c || '(이름 없음)')}</b> · ${esc(it.p || '')}`;
+  const gcard = (g, body, cls = 'warn') => `<div class="card ${cls}" data-item="${g.items[0].id}"><div class="ch"><div class="sp">${g.items[0].d?.slice(5) || ''} ${g.items.map(nm).join('<br>')}<div class="addr">${body}</div></div></div></div>`;
+  const flo = v => D.rates.lift ? ` (${v / D.rates.lift + 2}층분)` : '';
+  const iss = (g, i) => {
+    const what = kindName(i.k);
+    if (i.gone) return `<span class="tag no">${what} ${won(i.mine)} 빠짐</span>`;
+    const d = i.co - i.mine;
+    return `<span class="tag ${d < 0 ? 'no' : ''}">${what} 회사 ${won(i.co)}${i.k === 'lift' ? flo(i.co) : ''} / 내 ${won(i.mine)}${i.k === 'lift' ? flo(i.mine) : ''} (${d > 0 ? '+' : ''}${won(d)})</span>`
+      + (i.k === 'fee' && g.items.length === 1 && i.co > 0 ? `<button type="button" class="btn sm" data-fixfee="${g.items[0].id}" data-v="${i.co}">내 설치비를 ${won(i.co)}으로</button>` : '');
+  };
+  const rowsTxt = x => x.rows.map(q => `${q.k || kindName('fee')} ${won(q.amt)}`).join(' · ');
+  const lids = Object.entries(r.tot.byLid).map(([k, v]) => `${esc(k)} ${won(v)}`).join(' · ');
+  const gap = r.tot.total - r.sumMine;
+  let h = `<div class="card"><div class="addr">${esc(st.name)} · ${st.rows.length}줄 · ${new Date(st.at).toLocaleDateString('ko-KR')} 넣음</div>
+    <table class="s"><tr><td>정산서 합계</td><td>${won(r.tot.total)}</td></tr>${lids ? `<tr><td>계정별</td><td>${lids}</td></tr>` : ''}
+    <tr><td>내 기록 합계</td><td>${won(r.sumMine)}</td></tr><tr class="tot"><td>차이</td><td>${gap === 0 ? '일치' : (gap > 0 ? '+' : '') + won(gap)}</td></tr></table>
+    <div class="chips">${[['맞음', cn.ok, 'ok'], ['정산서에 없음', cn.missing], ['양중', cn.lift], ['내림', cn.down], ['단가', cn.price], ['정산서에만', cn.extra]].map(([l, n, c]) => `<span class="tag ${n ? c || 'no' : ''}">${l} ${n}</span>`).join('')}</div></div>`;
+  if (r.missing.length) h += `<div class="day"><span>정산서에 없는 내 배송</span><span>${r.missing.length}건 · ${won(r.missing.reduce((a, g) => a + g.mine.total, 0))}</span></div>`
+    + r.missing.map(g => gcard(g, `주문 ${esc(g.items[0].on || '-')} · 운송장 ${esc(g.items[0].w || '-')} · 내 금액 ${won(g.mine.total)}`)).join('');
+  if (r.diff.length) h += `<div class="day"><span>금액이 다른 건 (양중·내림·단가)</span><span>${r.diff.length}건</span></div>`
+    + r.diff.map(g => gcard(g, g.issues.map(i => iss(g, i)).join(' '))).join('');
+  if (r.extras.length) h += `<div class="day"><span>정산서에만 있는 건 (내 기록 없음)</span><span>${r.extras.length}건</span></div>`
+    + r.extras.map((x, k) => `<div class="card"><div class="ch"><div class="sp">${x.rows[0].d?.slice(5) || ''} ${esc(x.rows[0].p || '')}<div class="addr">${x.rows[0].on ? '주문 ' + x.rows[0].on : ''} ${x.rows[0].w ? '운송장 …' + x.rows[0].w.slice(-4) : ''} · ${rowsTxt(x)}</div></div><button type="button" class="btn sm" data-addx="${k}">기록 추가</button></div></div>`).join('');
+  if (r.other.length) h += `<div class="day"><span>다른 달 기록과 맞은 건</span><span>${r.other.length}건</span></div>`
+    + r.other.map(g => gcard(g, `내 기록 날짜 ${g.items[0].d} · 정산 ${won(g.co.total)}`, '')).join('');
+  if (r.loose.length) h += `<div class="day"><span>주문번호 없는 줄 (차감·보너스 등)</span><span>${won(r.loose.reduce((a, q) => a + q.amt, 0))}</span></div>`
+    + `<div class="card">${r.loose.map(q => `${esc(q.d)} ${esc(q.k)} ${esc(q.p)} <b>${won(q.amt)}</b>`).join('<br>')}</div>`;
+  if (r.ok.length) h += `<details class="card"><summary>맞는 건 ${r.ok.length}건 보기</summary>${r.ok.map(g => gcard(g, won(g.co.total), 'cr0')).join('')}</details>`;
+  h += `<div class="row"><button class="btn" id="stlCopy">회사 문의용 글 복사</button><button class="btn warn" id="stlDel">정산서 지우기</button></div>
+    <p class="addr">다른 파일로 바꾸려면 새로 넣으면 돼요.</p>${pick}`;
+  return h;
+}
+async function stlLoad(name, getTables) {
+  try {
+    const P = parseRows(await getTables());
+    if (!P || !P.rows.length) return toast('비용·주문번호(또는 운송장) 칸이 있는 표를 못 찾았어요');
+    const ym = mainMonth(P.rows) || S.ym;
+    (D.stl ||= {})[ym] = { name, at: Date.now(), rows: P.rows };
+    D.co[ym] = P.rows.reduce((a, q) => a + q.amt, 0);
+    S.ym = ym; commit();
+    toast(`${+ym.slice(5)}월 정산서 ${P.rows.length}줄 대조`);
+  } catch (e) { console.error(e); toast(e.message?.includes('.xls') ? e.message : '파일을 읽지 못했어요'); }
+}
+function stlBind() {
+  const f = $('#stlFile');
+  if (f) f.onchange = e => { const x = e.target.files[0]; e.target.value = ''; if (x) stlLoad(x.name, async () => readTable(x.name, await x.arrayBuffer())); };
+  const pb = $('#stlPasteBtn'); if (pb) pb.onclick = () => { $('#stlPaste').hidden = false; $('#stlTxt').focus(); };
+  const go = $('#stlGo'); if (go) go.onclick = () => { const t = $('#stlTxt').value; if (t.trim()) stlLoad('붙여넣기', async () => [readDelimited(t)]); };
+  const cp = $('#stlCopy'); if (cp) cp.onclick = () => copyText(issueText(S.ym, stlRes(), won));
+  const del = $('#stlDel');
+  if (del) del.onclick = () => {
+    if (!del.dataset.arm) { del.dataset.arm = 1; del.textContent = '한 번 더 누르면 지움 (내 기록은 그대로)'; return; }
+    delete D.stl[S.ym]; commit(); toast('정산서를 지웠어요');
+  };
+  $('#stlBox').onclick = e => {
+    const fx = e.target.closest('[data-fixfee]');
+    if (fx) { const it = D.items.find(i => i.id === fx.dataset.fixfee); if (it) { it.fee = +fx.dataset.v; commit(); toast('설치비를 고쳤어요'); } return; }
+    const ax = e.target.closest('[data-addx]');
+    if (ax) {
+      const x = stlRes().extras[+ax.dataset.addx]; if (!x) return;
+      const q = x.rows[0], fl = x.co.lift && D.rates.lift ? x.co.lift / D.rates.lift + 2 : '';
+      const it = { id: uid(), d: q.d || S.ym + '-01', p: q.p, q: 1, on: q.on, w: q.w, fee: x.co.fee, lq: x.co.lift ? 1 : 0, fl, aa: x.co.asm || '', m: '정산서에서 추가' };
+      D.items.push(it); commit(); editItem(it); toast('기록 추가 — 이름·주소를 채워 주세요');
+      return;
+    }
+    const c = e.target.closest('[data-item]');
+    if (c && !e.target.closest('summary')) editItem(D.items.find(i => i.id === c.dataset.item));
   };
 }
 

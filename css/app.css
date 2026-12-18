@@ -180,3 +180,10 @@ a.chip{text-decoration:none;color:var(--ink)}
 .scan .raw{font-size:13px;color:var(--mut);margin-top:4px;overflow-wrap:anywhere}.scan .raw b{color:var(--ink);font-variant-numeric:tabular-nums}
 /* 클라우드 */
 .th i.wait{display:flex;align-items:center;justify-content:center;height:100%;color:#fff;font-style:normal;font-size:22px;opacity:.7}
+/* 정산 대조 */
+#stlBox .chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:8px}
+#stlBox .chips .tag{font-size:13px;padding:3px 8px}
+#stlBox .card .tag{font-size:13px;margin:3px 4px 3px 0}
+#stlBox .card .btn.sm{margin-top:4px}
+#stlBox details summary{min-height:44px;display:flex;align-items:center;font-weight:600}
+#stlBox details .card{margin:6px 0}

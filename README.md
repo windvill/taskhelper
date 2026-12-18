@@ -62,6 +62,7 @@
 | `js/app.js` | 화면 동작 (같은 이름+주소 묶기, 순서 ▲▼, 연락 상태, 박스별 상차 체크, 완료 → 기록, 번호 끝 4자리 검색, 월 정산·CSV) |
 | `js/rates.js` | 정산 계산 (양중: 엘베 없을 때만 (층-2)×층당 · 내림 · 조립), 소파 단가표 |
 | `js/store.js` | 휴대폰 저장(localStorage), JSON 내보내기/가져오기 |
+| `js/xlsx.js`, `js/settle.js` | 정산 대조: 회사 정산서(.xlsx·.csv·붙여넣기)를 라이브러리 없이 읽고, 주문번호·운송장으로 내 기록과 맞춰 빠진 건·양중/내림 누락·단가 차이 찾기 |
 | `api/ocr.js` | Vercel 서버리스: 사전배송목록 사진 → Claude API → 배송 예정 목록 |
 | `manifest.webmanifest`, `sw.js`, `icons/` | 홈 화면 설치 · 오프라인 |
 

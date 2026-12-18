@@ -10,6 +10,7 @@ const empty = () => ({
   items: [],   // 배송 기록 (정산 단위)
   plans: [],   // 배송 예정
   co: {},      // 월별 회사 정산서 금액 { 'YYYY-MM': 금액 }
+  stl: {},     // 월별 회사 정산서 줄 { 'YYYY-MM': { name, at, rows: [{ d, lid, k, on, w, p, code, amt }] } }
   prefs: {},   // 현장 설정 { nav: 'kakao'|'tmap'|'naver', sms: 문자 틀 }
 });
 
@@ -72,6 +73,7 @@ export function importJSON(D, text) {
   if (src.rates) D.rates = { ...D.rates, ...src.rates };
   if (Array.isArray(src.presets) && src.presets.length) D.presets = src.presets;
   if (src.co) D.co = { ...src.co, ...D.co };
+  if (src.stl) D.stl = { ...src.stl, ...D.stl };
   if (src.prefs) D.prefs = { ...src.prefs, ...D.prefs };
   return added;
 }
