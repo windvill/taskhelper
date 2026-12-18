@@ -48,7 +48,8 @@
   - [x] Supabase 프로젝트(taskhelper, 서울, Free)·`docs/supabase.sql` 적용(표 recs·버킷 photos·RLS 정책 5개, 보안 경고 0), Vercel 환경 변수 `SUPABASE_URL`·`SUPABASE_ANON_KEY` — 12/18 확인. `/api/config` → ok:true
   - [x] Supabase 인증: 이메일 확인(Confirm email) 끔 — 12/18 확인
   - [x] 두 폰 같은 계정 로그인(기록 672건 올라감) 후 새 가입 막음 — 12/18 확인
-  - [ ] 실제 Supabase로 두 폰 확인 *(사용자)*
+  - [x] 실제 Supabase로 두 폰 기록 주고받기 확인 — 12/18
+  - [ ] 사진 두 폰 확인 (12/18 기준 클라우드 사진 0장) *(사용자)*
   - 로그인은 이메일+비밀번호 (홈 화면 앱에서 메일 링크 로그인은 크롬으로 열려 불편). 두 폰 같은 계정
   - URL·공개 키는 Vercel 환경 변수(SUPABASE_URL, SUPABASE_ANON_KEY) → `api/config` 로 전달, 저장소에 안 넣음
   - 오프라인 먼저: 휴대폰에 저장하고 신호 잡히면 올림. 같은 건을 두 폰에서 고치면 나중에 고친 쪽
