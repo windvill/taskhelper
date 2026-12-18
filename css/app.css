@@ -49,7 +49,7 @@ button.chip,a.chip{min-height:44px;padding:6px 14px;font-size:14px;font-weight:6
 .tag.ok{background:#dff1e5;color:var(--ok)}
 .sp{flex:1}
 .amt{font-weight:700;white-space:nowrap}
-.day{margin-top:14px;font-weight:700;display:flex;justify-content:space-between}
+.day{margin-top:14px;font-weight:700;display:flex;justify-content:space-between;align-items:center;gap:6px}
 .empty{color:var(--mut);text-align:center;padding:30px 0}
 table.s{width:100%;border-collapse:collapse;background:#fff;border-radius:12px;overflow:hidden}
 table.s td{padding:9px 12px;border-bottom:1px solid var(--line)}
@@ -187,3 +187,11 @@ a.chip{text-decoration:none;color:var(--ink)}
 #stlBox .card .btn.sm{margin-top:4px}
 #stlBox details summary{min-height:44px;display:flex;align-items:center;font-weight:600}
 #stlBox details .card{margin:6px 0}
+
+/* 지도 */
+.mapv .mpmap{flex:1;min-height:42vh;border-radius:12px;overflow:hidden;background:#e8e4dc}
+.mapv .mpsel{margin-top:8px}
+.mapv .mpsel .card{margin:0}
+.pin{width:30px;height:30px;border-radius:50%;background:var(--kraft,#b98a55);color:#fff;font-weight:800;font-size:15px;display:flex;align-items:center;justify-content:center;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4)}
+.pin.next{background:#d93b30;transform:scale(1.2)}
+.pin.done{background:#9a9a9a;opacity:.75}

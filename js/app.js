@@ -9,6 +9,7 @@ import { startCamera, watchGps, stampImage, stampFile } from './camera.js';
 import { cloud, initCloud, syncSoon, syncNow, login, signup, logout, fetchPhotoBlob, photoDeleted, cloudLabel } from './cloud.js';
 import { readTable, readDelimited } from './xlsx.js';
 import { parseRows, mainMonth, reconcile, issueText, kindName } from './settle.js';
+import { stopsOf, leftStops, chunks, naverRouteHref, naverOneHref, NAVER_MAX } from './route.js';
 import { NAV_APPS, DEFAULT_SMS, phones, fmtPhone, telHref, smsHref, fillSms, navHref, isAndroid } from './contact.js';
 
 const D = load();
@@ -93,7 +94,7 @@ function renderPlan() {
   const dayItems = D.plans.filter(p => p.d === S.pd);
   const sm = daySummary(dayItems);
 
-  let h = `<div class="day"><span>${dlabel(S.pd)}${sm.n ? ` · ${sm.homes < sm.n ? sm.homes + '곳 ' : ''}${sm.n}건 중 ${sm.done} 완료` : ''}</span>${sm.n > 1 ? '<button class="btn sm" data-act="tsort">시간순</button>' : ''}</div>`;
+  let h = `<div class="day"><span>${dlabel(S.pd)}${sm.n ? ` · ${sm.homes < sm.n ? sm.homes + '곳 ' : ''}${sm.n}건 중 ${sm.done} 완료` : ''}</span><span class="sp"></span>${sm.n ? '<button class="btn sm" data-act="map">🗺 지도</button>' : ''}${sm.n > 1 ? '<button class="btn sm" data-act="tsort">시간순</button>' : ''}</div>`;
   if (sm.n) h += `<div class="sumline">${[sm.skip ? `미배송 ${sm.skip}` : '', sm.noCall ? `<b class="red">전화안됨 ${sm.noCall}</b>` : '', sm.boxIn ? `상차 ${sm.boxIn}/${sm.boxAll}` : ''].filter(Boolean).join(' · ')}</div><div class="prog"><i style="width:${sm.pct}%"></i></div>`;
   if (sm.n && sm.done + sm.skip < sm.n) h += `<div class="row"><button class="btn main scanbtn" data-act="scan">📷 상차 바코드 스캔${sm.boxAll ? ` · ${sm.boxIn}/${sm.boxAll}` : ''}</button></div>`;
   if (!groups.length) h += `<div class="empty">이 날짜에 배송 예정이 없어요</div>`;
@@ -144,6 +145,7 @@ function planAction(e) {
   const act = b.dataset.act;
   if (act === 'time') return;
   if (act === 'scan') return openScan();
+  if (act === 'map') return openMap();
   if (act === 'photo') return openPhoto(p);
   if (!g && act !== 'tsort') return;
   if (act === 'up' || act === 'down') {
@@ -318,6 +320,115 @@ function openScan() {
       const m = e && e.name === 'NotAllowedError' ? '카메라 권한이 꺼져 있어요. 주소창 왼쪽 자물쇠 → 권한 → 카메라 허용' : (e?.message || '카메라를 못 켰어요');
       $('#scCamMsg').textContent = m + ' — 아래에 운송장 끝 4자리를 넣어도 돼요';
     });
+}
+
+// ---------- 지도 (오늘 배송지 · 내 위치 · 네이버지도 길안내) ----------
+// 지도 그림은 키 없는 OpenStreetMap(Leaflet), 길안내는 네이버지도 앱. 주소→좌표는 /api/geo(카카오).
+const GEO_KEY = 'fd-geo';
+const geoCache = () => { try { return JSON.parse(localStorage.getItem(GEO_KEY) || '{}'); } catch { return {}; } };
+async function geocode(q) {
+  if (!q) return null;
+  const c = geoCache();
+  if (c[q] !== undefined) return c[q];
+  try {
+    const j = await fetch('/api/geo?q=' + encodeURIComponent(q)).then(r => r.json());
+    const v = j.ok ? [j.lat, j.lng] : 0;
+    if (j.ok || !j.error) { c[q] = v; localStorage.setItem(GEO_KEY, JSON.stringify(c)); }
+    return v;
+  } catch { return null; }
+}
+let leafletP = null;
+function loadLeaflet() {
+  if (window.L) return Promise.resolve(window.L);
+  return leafletP ||= new Promise((ok, no) => {
+    const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css';
+    document.head.appendChild(css);
+    const js = document.createElement('script'); js.src = 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js';
+    js.onload = () => ok(window.L); js.onerror = () => { leafletP = null; no(new Error('지도를 못 불러왔어요 (인터넷 확인)')); };
+    document.head.appendChild(js);
+  });
+}
+
+async function openMap() {
+  const dlg = $('#scanDlg');
+  const android = isAndroid();
+  const stops = stopsOf(plansOf(S.pd));
+  let map = null, me = null, meMark = null, line = null, stopGps = () => {}, sel = null, fitted = false;
+  dlg.innerHTML = `<div class="scan mapv">
+    <div class="sh"><b>🗺 ${esc(dlabel(S.pd))}</b><span class="sp"></span><span class="addr" id="mpInfo">주소 찾는 중…</span></div>
+    <div id="mpMap" class="mpmap"></div>
+    <div id="mpSel" class="mpsel"></div>
+    <div id="mpAll"></div>
+    <div class="row foot"><button class="btn" id="mpMe">📍 내 위치</button><button class="btn main" id="mpClose" style="flex:1">닫기</button></div>
+  </div>`;
+  dlg.showModal();
+  dlg.onclose = () => { stopGps(); map?.remove(); dlg.innerHTML = ''; dlg.onclick = null; };
+  $('#mpClose').onclick = () => dlg.close();
+
+  const next = () => leftStops(stops)[0];
+  const icon = s => L.divIcon({ className: '', iconSize: [30, 30], iconAnchor: [15, 15],
+    html: `<div class="pin ${s.done ? 'done' : s === next() ? 'next' : ''}">${s.n}</div>` });
+  const drawSel = () => {
+    const s = sel || next();
+    const el = $('#mpSel'); if (!el) return;
+    if (!s) { el.innerHTML = `<div class="addr">${stops.every(x => x.done) ? '오늘 배송 다 끝났어요 👍' : '지도에 찍을 수 있는 주소가 없어요'}</div>`; return; }
+    const prods = s.items.map(p => `${esc(p.p) || '(제품)'} ×${p.q || 1}`).join(', ');
+    el.innerHTML = `<div class="card ${s.done ? 'done' : ''}"><div class="ch"><span class="num">${s.n}</span><div class="sp">
+        <div class="name">${esc(s.c) || '(이름 없음)'} ${s.t ? `<span class="tag">${esc(s.t)}</span>` : ''}${s.done ? ' <span class="tag ok">완료</span>' : s === next() ? ' <span class="tag no">다음</span>' : ''}</div>
+        <div class="addr">${esc(s.a)}</div><div class="addr">${prods}</div></div></div>
+      ${s.lat != null ? `<a class="btn main" style="display:block;text-align:center;margin-top:8px;color:#fff" href="${esc(naverOneHref(s, android))}">🧭 여기로 길안내 (네이버지도)</a>` : '<div class="addr red">이 주소는 지도에서 못 찾았어요</div>'}</div>`;
+  };
+  const drawAll = () => {
+    const left = leftStops(stops), el = $('#mpAll'); if (!el) return;
+    if (!left.length) { el.innerHTML = ''; return; }
+    const parts = chunks(left);
+    el.innerHTML = `<div class="row">${parts.map((c, i) => `<a class="btn act" style="flex:1;text-align:center" href="${esc(naverRouteHref(c, android))}">🚗 ${parts.length > 1 ? `${c[0].n}~${c[c.length - 1].n}번` : `남은 ${left.length}곳`} 한 번에</a>`).join('')}</div>
+      ${parts.length > 1 ? `<div class="addr">네이버지도는 한 번에 ${NAVER_MAX}곳까지라 나눠 열어요. 앞 묶음 끝나면 다음 버튼.</div>` : ''}`;
+  };
+  // 동선: 내 위치 → 남은 곳 순서대로 점선
+  const drawLine = () => {
+    if (!map) return;
+    const pts = leftStops(stops).map(s => [s.lat, s.lng]);
+    if (me) pts.unshift([me.lat, me.lng]);
+    line?.remove(); line = pts.length > 1 ? L.polyline(pts, { color: '#d93b30', weight: 4, opacity: .7, dashArray: '8 8' }).addTo(map) : null;
+  };
+  const fit = () => {
+    const pts = stops.filter(s => s.lat != null).map(s => [s.lat, s.lng]);
+    if (me) pts.push([me.lat, me.lng]);
+    if (pts.length === 1) map.setView(pts[0], 15);
+    else if (pts.length) map.fitBounds(pts, { padding: [30, 30], maxZoom: 16 });
+  };
+
+  try {
+    const L = await loadLeaflet();
+    if (!dlg.open) return;
+    map = L.map('mpMap', { zoomControl: false }).setView([37.55, 127.0], 10);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
+  } catch (e) { $('#mpMap').innerHTML = `<div class="addr red" style="padding:20px">${esc(e.message)}</div>`; }
+
+  drawSel();
+  // 주소 → 좌표 (한 번 찾은 건 폰에 기억)
+  let found = 0;
+  for (const s of stops) {
+    const v = await geocode(s.q);
+    if (!dlg.open) return;
+    if (v) { s.lat = v[0]; s.lng = v[1]; found++; }
+    if (map && s.lat != null) {
+      s.mk = L.marker([s.lat, s.lng], { icon: icon(s) }).addTo(map).on('click', () => { sel = s; drawSel(); });
+    }
+  }
+  $('#mpInfo').textContent = `${found}/${stops.length}곳 표시${found < stops.length ? ' · 일부 주소 못 찾음' : ''}`;
+  if (map) { fit(); fitted = true; stops.forEach(s => s.mk?.setIcon(icon(s))); drawLine(); }
+  drawSel(); drawAll();
+
+  stopGps = watchGps(g => {
+    if (!gpsOk(g) || !map) return;
+    me = g;
+    if (!meMark) meMark = L.circleMarker([g.lat, g.lng], { radius: 8, color: '#fff', weight: 3, fillColor: '#2a7de1', fillOpacity: 1 }).addTo(map);
+    else meMark.setLatLng([g.lat, g.lng]);
+    if (fitted) drawLine();
+  }, () => {});
+  $('#mpMe').onclick = () => { if (me && map) map.setView([me.lat, me.lng], 16); else toast('내 위치 찾는 중…'); };
 }
 
 // ---------- 사진 · GPS ----------
