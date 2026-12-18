@@ -327,10 +327,13 @@ async function refreshCounts() {
   try { const c = await photoCounts(); S.pc = c.by; S.pall = c.all; render(); } catch { /* 사진 DB를 못 열면 버튼 숫자만 안 나옴 */ }
 }
 
+// 두 좌표 사이 거리(m, 대략)
+const distM = (a, b) => { const r = Math.PI / 180, x = (b.lng - a.lng) * r * Math.cos((a.lat + b.lat) / 2 * r), y = (b.lat - a.lat) * r; return Math.hypot(x, y) * 6371000; };
+
 function openPhoto(p) {
   if (!p) return;
   const dlg = $('#scanDlg');
-  let cam = null, torchOn = false, gps = null, gpsMsg = '위치 찾는 중…', stopGps = () => {}, busy = false, picking = false, list = [], viewing = null;
+  let here = '', hereAt = null, cam = null, torchOn = false, gps = null, gpsMsg = '위치 찾는 중…', stopGps = () => {}, busy = false, picking = false, list = [], viewing = null;
   let kind = defaultKind(p, loaded(p) >= boxes(p));
   dlg.innerHTML = `<div class="scan shoot">
     <div class="sh"><b>사진 · ${esc(p.c) || '(이름 없음)'}</b><span class="sp"></span><span class="addr">${esc(p.p) || ''}</span></div>
@@ -346,7 +349,21 @@ function openPhoto(p) {
     const el = $('#phGps'); if (!el) return;
     const ok = gpsOk(gps);
     el.className = 'gps ' + (ok ? 'ok' : 'no');
-    el.textContent = ok ? `📍 ±${Math.round(gps.acc)}m` : '📍 ' + gpsMsg;
+    el.textContent = ok ? `📍 ±${Math.round(gps.acc)}m${here ? ' · ' + here : ''}` : '📍 ' + gpsMsg;
+  };
+  // 찍은 곳 주소: 좌표가 30m 넘게 바뀌었을 때만 다시 묻는다 (상차 사진에 넣음)
+  let asking = false;
+  const lookup = async () => {
+    if (asking || !gpsOk(gps)) return;
+    if (hereAt && distM(hereAt, gps) < 30) return;
+    asking = true;
+    const at = { lat: gps.lat, lng: gps.lng };
+    try {
+      const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 7000);
+      const j = await fetch(`/api/geo?lat=${at.lat.toFixed(6)}&lng=${at.lng.toFixed(6)}`, { signal: ctl.signal }).then(r => r.json()).finally(() => clearTimeout(tm));
+      if (j.ok && j.addr) { here = j.addr; hereAt = at; showGps(); }
+    } catch { /* 신호 없음 — 다음 위치 때 다시 */ }
+    asking = false;
   };
   const urls = [];
   const thumb = ph => { if (!ph.blob) return ''; const u = URL.createObjectURL(ph.blob); urls.push(u); return u; };
@@ -371,7 +388,7 @@ function openPhoto(p) {
     if (busy) return; busy = true;
     try {
       const t = Date.now(), g = gpsOk(gps) ? { lat: gps.lat, lng: gps.lng, acc: gps.acc } : null;
-      const shot = { t, kind, gps: g, a: kind === 'load' ? (D.prefs.loadAddr || '') : p.a, p: p.p, w: p.w };
+      const shot = { t, kind, gps: g, a: kind === 'load' ? (here || D.prefs.loadAddr || '') : p.a, p: p.p, w: p.w };
       const blob = await getBlob(shot);
       const n = list.filter(x => Math.floor(x.t / 1000) === Math.floor(t / 1000)).length;
       await after({ id: uid(), pid: p.id, kind, t, gps: g, name: photoName(shot, n), blob });
@@ -433,7 +450,7 @@ function openPhoto(p) {
   };
   setKind(kind); showGps();
   dlg.showModal();
-  stopGps = watchGps(g => { gps = g; showGps(); }, m => { gpsMsg = m; showGps(); });
+  stopGps = watchGps(g => { gps = g; showGps(); lookup(); }, m => { gpsMsg = m; showGps(); });
   photosOf(p.id).then(async l => {
     list = l; drawThumbs();
     // 다른 폰에서 찍은 사진은 파일을 그때 받는다
@@ -869,7 +886,7 @@ function renderRate() {
     <h3>클라우드 (두 폰 같이 쓰기)</h3>
     <div id="cloudBox"></div>
     <h3>사진</h3>
-    <label class="f"><span>상차지 주소 — 상차 사진 아래에 들어가요 (비우면 GPS만)</span><input id="loadAddr" class="search" style="margin:0" placeholder="예: ○○시 ○○구 ○○로 12 (○○물류)" value="${esc(D.prefs.loadAddr || '')}"></label>
+    <label class="f"><span>상차지 주소 — 상차 사진엔 GPS로 찾은 주소가 자동으로 들어가요. 주소를 못 찾을 때(신호 없음)만 이걸 써요</span><input id="loadAddr" class="search" style="margin:0" placeholder="예: ○○시 ○○구 ○○로 12 (○○물류)" value="${esc(D.prefs.loadAddr || '')}"></label>
     <label class="check"><input type="checkbox" id="phSave" ${D.prefs.photoSave === 0 ? '' : 'checked'}> 찍을 때 휴대폰(갤러리 › Download)에도 바로 저장</label>
     <p class="addr" id="phInfo">사진 저장 공간 확인 중…</p>
     <h3>데이터</h3>
