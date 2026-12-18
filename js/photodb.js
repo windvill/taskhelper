@@ -22,7 +22,7 @@ async function tx(mode, fn) {
   return new Promise((ok, no) => {
     const t = db.transaction(ST, mode);
     const out = fn(t.objectStore(ST));
-    t.oncomplete = () => ok(out?.result ?? out);
+    t.oncomplete = () => ok(out instanceof IDBRequest ? out.result : out);
     t.onerror = () => no(t.error);
     t.onabort = () => no(t.error || new Error('저장 공간이 부족할 수 있어요'));
   });
@@ -63,3 +63,6 @@ export async function askPersist() {
   try { if (!(await navigator.storage?.persisted?.())) return await navigator.storage?.persist?.(); } catch {}
   return false;
 }
+
+// 전부 (동기화용). blob은 IndexedDB 안의 참조라 읽기 전엔 무겁지 않다.
+export const allPhotos = () => tx('readonly', s => s.getAll());

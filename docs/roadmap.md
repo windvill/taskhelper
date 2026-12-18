@@ -44,7 +44,10 @@
   - [ ] 배송 완료 누를 때 배송지 사진 바로 찍기 제안 (써 보고 필요하면)
 
 ## 5. 클라우드 DB (12/18 순서 당김: 휴대폰 2대 둘 다 현장에서 씀 → 두 폰 데이터 공유 필요)
-- [ ] Supabase 로그인 · 동기화 · 사진 저장 (RLS로 본인만) *(가입은 사용자)*
+- [x] Supabase 로그인 · 동기화 · 사진 저장 (RLS로 본인만) — 12/18 코드 완료. [설정] → 클라우드에서 이메일+비밀번호 로그인. 저장할 때마다 올리고 20초마다·앱 다시 열 때 받음, 오프라인이면 폰에 두었다가 나중에. 사진은 비공개 버킷에 올리고 다른 폰은 볼 때 받음. 첫 로그인 폰은 서버 것이 이기고 없는 건 올림. (`js/sync.js`·`cloud.js`, `api/config.js`, `docs/supabase.sql`, 테스트 `tests/sync.test.mjs`, 가짜 서버로 두 폰 브라우저 확인)
+  - [ ] Supabase 가입·프로젝트, Vercel 환경 변수 `SUPABASE_URL`·`SUPABASE_ANON_KEY`, SQL Editor에서 `docs/supabase.sql` 실행 *(사용자)*
+  - [ ] 두 폰 같은 계정 로그인 후 Supabase에서 새 가입 막기(Allow new users to sign up 끄기) *(사용자)*
+  - [ ] 실제 Supabase로 두 폰 확인 *(사용자)*
   - 로그인은 이메일+비밀번호 (홈 화면 앱에서 메일 링크 로그인은 크롬으로 열려 불편). 두 폰 같은 계정
   - URL·공개 키는 Vercel 환경 변수(SUPABASE_URL, SUPABASE_ANON_KEY) → `api/config` 로 전달, 저장소에 안 넣음
   - 오프라인 먼저: 휴대폰에 저장하고 신호 잡히면 올림. 같은 건을 두 폰에서 고치면 나중에 고친 쪽

@@ -6,6 +6,7 @@ import { startScanner, beep } from './scanner.js';
 import { KINDS, kindLabel, fmtTime, fmtGps, gpsOk, photoName, defaultKind, photoSummary } from './photo.js';
 import { putPhoto, delPhoto, photosOf, photoCounts, storageInfo, askPersist } from './photodb.js';
 import { startCamera, watchGps, shootVideo, stampFile } from './camera.js';
+import { cloud, initCloud, syncSoon, syncNow, login, signup, logout, fetchPhotoBlob, photoDeleted, cloudLabel } from './cloud.js';
 import { NAV_APPS, DEFAULT_SMS, phones, fmtPhone, telHref, smsHref, fillSms, navHref, isAndroid } from './contact.js';
 
 const D = load();
@@ -30,7 +31,7 @@ const S = {
 };
 
 function commit() {
-  save(D);
+  save(D); syncSoon();
   localStorage.setItem('fd-view', S.view);
   localStorage.setItem('fd-ym', S.ym);
   localStorage.setItem('fd-pd', S.pd);
@@ -58,7 +59,8 @@ function renderHead() {
   $('#mLabel').textContent = `${y}년 ${+m}월`;
   const s = sums(monthItems());
   $('#mTotal').textContent = won(s.total);
-  $('#mSub').textContent = `${s.n}건 · 근무 ${s.days.size}일 · 양중 ${s.lifts}건`;
+  const cl = cloudLabel();
+  $('#mSub').textContent = `${s.n}건 · 근무 ${s.days.size}일 · 양중 ${s.lifts}건${cl ? '  ' + cl : ''}`;
 }
 
 // ---------- 배송 예정 ----------
@@ -178,7 +180,7 @@ function planTime(e) {
   const inp = e.target.closest('[data-act="time"]'); if (!inp) return;
   const g = plansOf(S.pd).find(x => x.k === inp.closest('.card').dataset.g);
   for (const q of g.items) q.t = inp.value.trim();
-  save(D);
+  save(D); syncSoon();
 }
 
 // 배송 완료: 엘리베이터 유무는 현장에서야 알기 때문에 완료 누를 때 묻는다. 한 번 누르면 끝나게.
@@ -345,11 +347,11 @@ function openPhoto(p) {
     el.textContent = ok ? `📍 ±${Math.round(gps.acc)}m` : '📍 ' + gpsMsg;
   };
   const urls = [];
-  const thumb = ph => { const u = URL.createObjectURL(ph.blob); urls.push(u); return u; };
+  const thumb = ph => { if (!ph.blob) return ''; const u = URL.createObjectURL(ph.blob); urls.push(u); return u; };
   const drawThumbs = () => {
     const s = photoSummary(list);
     $('#phThumbs').innerHTML = list.length
-      ? `<div class="lbl2">이 건 사진 ${s.n}장 · 상차 ${s.load} · 배송지 ${s.site}</div><div class="chips scroll">${list.map(ph => `<button class="th" data-view="${ph.id}"><img src="${thumb(ph)}" alt=""><span>${kindLabel(ph.kind)}</span></button>`).join('')}</div>`
+      ? `<div class="lbl2">이 건 사진 ${s.n}장 · 상차 ${s.load} · 배송지 ${s.site}</div><div class="chips scroll">${list.map(ph => `<button class="th" data-view="${ph.id}">${ph.blob ? `<img src="${thumb(ph)}" alt="">` : '<i class="wait">☁</i>'}<span>${kindLabel(ph.kind)}</span></button>`).join('')}</div>`
       : `<div class="lbl2">아직 사진이 없어요. 사진 아래에 시간·주소·GPS가 들어가요.</div>`;
   };
   const after = async ph => {
@@ -357,6 +359,7 @@ function openPhoto(p) {
     list.push(ph); drawThumbs();
     S.pc[p.id] = (S.pc[p.id] || 0) + 1; S.pall = (S.pall || 0) + 1;
     if (D.prefs.photoSave !== 0) saveBlob(ph.name, ph.blob);
+    syncSoon(3000);
     if ((S.pall || 0) <= 1) askPersist();
     beep(true);
     const f = $('#phFlash'); if (f) { f.classList.remove('on'); void f.offsetWidth; f.classList.add('on'); }
@@ -376,6 +379,7 @@ function openPhoto(p) {
   const view = id => {
     const ph = list.find(x => x.id === id); const v = $('#phView');
     if (!ph) { viewing = null; v.hidden = true; v.innerHTML = ''; return; }
+    if (!ph.blob) return toast('다른 폰 사진 받는 중… 잠시 후 다시 눌러 주세요');
     viewing = ph;
     v.hidden = false;
     v.innerHTML = `<img src="${thumb(ph)}" alt="">
@@ -398,9 +402,10 @@ function openPhoto(p) {
     if (a === 'del') {
       if (!pv.dataset.arm) { pv.dataset.arm = 1; pv.textContent = '한 번 더 누르면 삭제'; return; }
       await delPhoto(ph.id).catch(() => {});
+      photoDeleted(ph.id);
       list = list.filter(x => x.id !== ph.id);
       S.pc[p.id] = Math.max(0, (S.pc[p.id] || 1) - 1); S.pall = Math.max(0, (S.pall || 1) - 1);
-      view(null); drawThumbs(); toast('앱에서 지웠어요 (갤러리에 저장된 건 그대로)');
+      view(null); drawThumbs(); toast('지웠어요 (갤러리에 저장된 건 그대로)');
     }
   };
   $('#phShot').onclick = () => {
@@ -427,7 +432,14 @@ function openPhoto(p) {
   setKind(kind); showGps();
   dlg.showModal();
   stopGps = watchGps(g => { gps = g; showGps(); }, m => { gpsMsg = m; showGps(); });
-  photosOf(p.id).then(l => { list = l; drawThumbs(); }).catch(() => drawThumbs());
+  photosOf(p.id).then(async l => {
+    list = l; drawThumbs();
+    // 다른 폰에서 찍은 사진은 파일을 그때 받는다
+    for (const ph of l.filter(x => !x.blob)) {
+      try { const full = await fetchPhotoBlob(ph); if (!dlg.open) return; list = list.map(x => (x.id === full.id ? full : x)); drawThumbs(); }
+      catch { /* 오프라인이면 다음에 */ }
+    }
+  }).catch(() => drawThumbs());
   drawThumbs();
   startCamera($('#phVid'))
     .then(c => {
@@ -710,6 +722,45 @@ function saveBlob(name, blob) {
   a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
+// ---------- 클라우드 ----------
+function renderCloud() {
+  const box = $('#cloudBox'); if (!box) return;
+  const st = cloud.state;
+  if (st === 'off') { box.innerHTML = '<p class="addr">확인 중…</p>'; return; }
+  if (st === 'nocfg') {
+    box.innerHTML = `<p class="addr">아직 연결 안 됨 — 데이터는 이 휴대폰에만 있어요.${cloud.err ? '<br>' + esc(cloud.err) : ''}</p>`;
+    return;
+  }
+  if (st === 'out') {
+    box.innerHTML = `<p class="addr">두 휴대폰에서 <b>같은 이메일</b>로 로그인하면 데이터·사진이 같이 보여요. 처음 한 번만 [가입].</p>
+      <label class="f"><span>이메일</span><input id="clEmail" type="email" autocomplete="username" inputmode="email"></label>
+      <label class="f"><span>비밀번호 (6자 이상)</span><input id="clPw" type="password" autocomplete="current-password"></label>
+      <div class="row"><button class="btn main" id="clIn">로그인</button><button class="btn" id="clUp">처음이면 가입</button></div>
+      <p class="addr" id="clMsg"></p>`;
+    const go = async fn => {
+      const em = $('#clEmail').value, pw = $('#clPw').value, msg = $('#clMsg');
+      if (!em || !pw) { msg.textContent = '이메일과 비밀번호를 넣어 주세요'; return; }
+      msg.textContent = '잠시만요…';
+      try {
+        const r = await fn(em, pw);
+        msg.textContent = r === 'confirm' ? '메일함에서 확인 링크를 누른 뒤 [로그인]을 눌러 주세요' : '';
+      } catch (e) { msg.textContent = e.message; }
+    };
+    $('#clIn').onclick = () => go(login);
+    $('#clUp').onclick = () => go(signup);
+    return;
+  }
+  const t = cloud.lastAt ? new Date(cloud.lastAt).toTimeString().slice(0, 5) : '';
+  box.innerHTML = `<div class="card"><b>${esc(cloudLabel())}</b>${t ? ` · ${t}` : ''}<div class="addr">${esc(cloud.email)}로 로그인됨. 저장할 때마다 자동으로 올리고, 20초마다 다른 폰 것을 받아요. 신호가 없으면 폰에 저장해 두었다가 나중에 올려요.</div>${cloud.err ? `<div class="addr red">${esc(cloud.err)}</div>` : ''}</div>
+    <div class="row"><button class="btn" id="clSync">지금 동기화</button><button class="btn" id="clOut">로그아웃</button></div>`;
+  $('#clSync').onclick = () => syncNow();
+  $('#clOut').onclick = e => {
+    const b = e.target;
+    if (!b.dataset.arm) { b.dataset.arm = 1; b.textContent = '한 번 더 누르면 로그아웃'; return; }
+    logout(); // 이 폰 데이터는 그대로 남는다
+  };
+}
+
 // ---------- 단가 설정 ----------
 function renderRate() {
   const R = D.rates;
@@ -728,6 +779,8 @@ function renderRate() {
     <label class="f"><span>길찾기 앱</span><select id="navApp">${NAV_APPS.map(a => `<option value="${a.k}" ${(D.prefs.nav || 'kakao') === a.k ? 'selected' : ''}>${a.label}</option>`).join('')}</select></label>
     <label class="f"><span>문자 기본 내용 — {이름} {날짜} {시간} {제품} {주소} 는 자동으로 바뀌어요</span><textarea id="smsTpl" rows="3">${esc(D.prefs.sms || DEFAULT_SMS)}</textarea></label>
     <div class="row"><button class="btn sm" id="smsReset">문자 기본값으로</button></div>
+    <h3>클라우드 (두 폰 같이 쓰기)</h3>
+    <div id="cloudBox"></div>
     <h3>사진</h3>
     <label class="check"><input type="checkbox" id="phSave" ${D.prefs.photoSave === 0 ? '' : 'checked'}> 찍을 때 휴대폰(갤러리 › Download)에도 바로 저장</label>
     <p class="addr" id="phInfo">사진 저장 공간 확인 중…</p>
@@ -740,6 +793,7 @@ function renderRate() {
   document.querySelectorAll('[data-pd]').forEach(b => b.onclick = () => { D.presets.splice(+b.dataset.pd, 1); commit(); });
   $('#navApp').onchange = e => { D.prefs.nav = e.target.value; commit(); toast('길찾기: ' + e.target.selectedOptions[0].text); };
   $('#smsTpl').onchange = e => { D.prefs.sms = e.target.value.trim(); commit(); toast('문자 내용 저장'); };
+  renderCloud();
   $('#phSave').onchange = e => { D.prefs.photoSave = e.target.checked ? 1 : 0; commit(); };
   storageInfo().then(si => {
     const el = $('#phInfo'); if (!el) return;
@@ -823,3 +877,8 @@ $('#ocrFile').onchange = e => { const f = e.target.files[0]; e.target.value = ''
 
 render();
 refreshCounts();
+initCloud(D, {
+  onStatus: () => { renderHead(); if (S.view === 'rate') renderCloud(); },
+  onChange: n => { save(D); render(); toast(`다른 폰에서 ${n}건 받음`); },
+  onPhotos: () => refreshCounts(),
+});
