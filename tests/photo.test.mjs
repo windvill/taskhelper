@@ -12,17 +12,17 @@ ok(gpsOk({ lat: 1, lng: 2, acc: 20, at: now - 5000 }, now), '새 위치는 씀')
 ok(!gpsOk({ lat: 1, lng: 2, acc: 20, at: now - 200000 }, now), '2분 넘은 위치는 안 씀');
 ok(!gpsOk({ lat: 1, lng: 2, acc: 800, at: now }, now), '오차 300m 넘으면 안 씀');
 
-const shot = { t, kind: 'site', gps: { lat: 37.5, lng: 127.1, acc: 8 }, a: ' 가짜시 가짜구 테스트로 1 ', p: '테스트 옷장', w: '900000001234, 900000005678', c: '홍길동', ph: '010-0000-0000' };
+const shot = { t, kind: 'site', gps: { lat: 37.5, lng: 127.1, acc: 8 }, here: ' 가짜시 가짜구 테스트로 3 ', p: '테스트 옷장', w: '900000001234, 900000005678', c: '홍길동', ph: '010-0000-0000' };
 const L = stampLines(shot);
 ok(L[0] === '2026.12.17 (목) 09:05:07  ·  배송지', '첫 줄: 시간·종류');
-ok(L[1] === '배송 주소: 가짜시 가짜구 테스트로 1', '주소 줄');
-ok(L[2] === '찍은 곳 GPS 37.50000, 127.10000 (±8m)', 'GPS 줄');
+ok(L[1] === '배송지: 가짜시 가짜구 테스트로 3', '배송지 사진: GPS로 찾은 주소');
+ok(L[2] === 'GPS 37.50000, 127.10000 (±8m)', 'GPS 줄');
 ok(L[3] === '테스트 옷장  ·  운송장 …5678', '제품·운송장 끝 4자리');
 ok(!L.join().includes('홍길동') && !L.join().includes('010'), '이름·전화번호는 사진에 안 넣음');
-ok(stampLines({ ...shot, kind: 'load', a: '가짜시 물류로 9' })[1] === '상차지: 가짜시 물류로 9', '상차 사진: 찍은 곳 없으면 설정 주소');
+const LN = stampLines({ ...shot, here: '', a: '고객시 고객로 1' });
+ok(LN.length === 3 && !LN.join().includes('고객로'), '배송지 사진: 주소 못 찾으면 입력된 고객 주소는 안 넣음');
+ok(stampLines({ ...shot, kind: 'load', here: '', a: '가짜시 물류로 9' })[1] === '상차지: 가짜시 물류로 9', '상차 사진: 주소 못 찾으면 설정 주소');
 ok(stampLines({ ...shot, kind: 'load', a: '설정 주소', here: '가짜시 공장로 1' })[1] === '상차지: 가짜시 공장로 1', '상차 사진: 찍은 곳 주소 우선');
-const LS = stampLines({ ...shot, here: '가짜시 가짜구 테스트로 3' });
-ok(LS[1] === '배송 주소: 가짜시 가짜구 테스트로 1' && LS[2] === '찍은 곳: 가짜시 가짜구 테스트로 3' && LS[3].startsWith('GPS 37.5'), '배송지 사진: 고객 주소 + 찍은 곳');
 const L2 = stampLines({ t, kind: 'load' });
 ok(L2.length === 2 && L2[0].endsWith('상차') && L2[1] === 'GPS 위치 없음', '주소·GPS 없을 때');
 

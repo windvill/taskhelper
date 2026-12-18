@@ -5,7 +5,7 @@ import { matchCode, scanBox, notLoaded } from './load.js';
 import { startScanner, beep } from './scanner.js';
 import { KINDS, kindLabel, fmtTime, fmtGps, gpsOk, photoName, defaultKind, photoSummary } from './photo.js';
 import { putPhoto, delPhoto, photosOf, photoCounts, storageInfo, askPersist } from './photodb.js';
-import { startCamera, watchGps, shootVideo, stampFile } from './camera.js';
+import { startCamera, watchGps, stampImage, stampFile } from './camera.js';
 import { cloud, initCloud, syncSoon, syncNow, login, signup, logout, fetchPhotoBlob, photoDeleted, cloudLabel } from './cloud.js';
 import { readTable, readDelimited } from './xlsx.js';
 import { parseRows, mainMonth, reconcile, issueText, kindName } from './settle.js';
@@ -333,7 +333,7 @@ const distM = (a, b) => { const r = Math.PI / 180, x = (b.lng - a.lng) * r * Mat
 function openPhoto(p) {
   if (!p) return;
   const dlg = $('#scanDlg');
-  let here = '', hereAt = null, cam = null, torchOn = false, gps = null, gpsMsg = '위치 찾는 중…', stopGps = () => {}, busy = false, picking = false, list = [], viewing = null;
+  let here = '', hereAt = null, geoFail = 0, cam = null, torchOn = false, gps = null, gpsMsg = '위치 찾는 중…', stopGps = () => {}, busy = false, picking = false, list = [], viewing = null;
   let kind = defaultKind(p, loaded(p) >= boxes(p));
   dlg.innerHTML = `<div class="scan shoot">
     <div class="sh"><b>사진 · ${esc(p.c) || '(이름 없음)'}</b><span class="sp"></span><span class="addr">${esc(p.p) || ''}</span></div>
@@ -361,8 +361,8 @@ function openPhoto(p) {
     try {
       const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 7000);
       const j = await fetch(`/api/geo?lat=${at.lat.toFixed(6)}&lng=${at.lng.toFixed(6)}`, { signal: ctl.signal }).then(r => r.json()).finally(() => clearTimeout(tm));
-      if (j.ok && j.addr) { here = j.addr; hereAt = at; showGps(); }
-    } catch { /* 신호 없음 — 다음 위치 때 다시 */ }
+      if (j.ok && j.addr) { here = j.addr; hereAt = at; geoFail = 0; showGps(); } else geoFail = Date.now();
+    } catch { geoFail = Date.now(); /* 신호 없음 — 다음 위치 때 다시 */ }
     asking = false;
   };
   const urls = [];
@@ -384,11 +384,25 @@ function openPhoto(p) {
     const f = $('#phFlash'); if (f) { f.classList.remove('on'); void f.offsetWidth; f.classList.add('on'); }
     toast(`${kindLabel(ph.kind)} 사진 저장${gpsOk(gps) ? '' : ' (GPS 없이)'}`);
   };
+  // 찍은 곳 주소가 준비될 때까지 잠깐(최대 6초) 기다린다. 주소 서버가 방금 실패했으면(신호 없음) 안 기다림.
+  const hereReady = () => gpsOk(gps) && here && hereAt && distM(hereAt, gps) < 30;
+  const waitHere = async () => {
+    if (hereReady()) return;
+    toast('위치·주소 찾는 중… 잠깐만요');
+    const end = Date.now() + 6000;
+    while (Date.now() < end && !hereReady()) {
+      if (gpsOk(gps) && geoFail && Date.now() - geoFail < 10000) break;
+      lookup();
+      await new Promise(r => setTimeout(r, 250));
+    }
+  };
   const make = async getBlob => {
     if (busy) return; busy = true;
     try {
-      const t = Date.now(), g = gpsOk(gps) ? { lat: gps.lat, lng: gps.lng, acc: gps.acc } : null;
-      const shot = { t, kind, gps: g, here, a: kind === 'load' ? (D.prefs.loadAddr || '') : p.a, p: p.p, w: p.w };
+      const t = Date.now();
+      await waitHere();
+      const g = gpsOk(gps) ? { lat: gps.lat, lng: gps.lng, acc: gps.acc } : null;
+      const shot = { t, kind, gps: g, here: hereReady() ? here : '', a: kind === 'load' ? (D.prefs.loadAddr || '') : '', p: p.p, w: p.w };
       const blob = await getBlob(shot);
       const n = list.filter(x => Math.floor(x.t / 1000) === Math.floor(t / 1000)).length;
       await after({ id: uid(), pid: p.id, kind, t, gps: g, name: photoName(shot, n), blob });
@@ -430,7 +444,9 @@ function openPhoto(p) {
   $('#phShot').onclick = () => {
     const v = $('#phVid');
     if (!cam || !v.videoWidth) return toast('카메라가 아직 안 켜졌어요 — 📁 버튼으로 찍어도 돼요');
-    make(shot => shootVideo(v, shot));
+    // 누른 순간의 화면을 먼저 잡아 두고(주소 기다리는 동안 화면이 바뀌어도 괜찮게), 글자는 나중에 넣는다
+    createImageBitmap(v).then(bmp => make(shot => stampImage(bmp, bmp.width, bmp.height, shot).finally(() => bmp.close?.())))
+      .catch(e => toast('사진 저장 실패: ' + (e?.message || e)));
   };
   $('#phFile').onclick = () => { picking = true; }; // 기본 카메라가 열리면 앱이 숨겨지는데, 그때 창을 닫지 않게
   $('#phFile').onchange = e => { picking = false; const f = e.target.files[0]; e.target.value = ''; if (f) make(shot => stampFile(f, shot)); };

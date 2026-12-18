@@ -28,19 +28,16 @@ export function gpsOk(g, now = Date.now()) {
 const last4 = w => String(w || '').replace(/\D/g, '').slice(-4);
 
 // 사진 아래 띠에 들어갈 줄들. 고객 이름·전화번호는 넣지 않는다(사진이 밖으로 나가도 괜찮게).
-// shot: { t, kind, gps, here(찍은 곳 주소), a(상차면 설정의 상차지 주소, 배송지면 고객 주소), p(제품), w(운송장) }
+// shot: { t, kind, gps, here(GPS로 찾은 찍은 곳 주소), a(상차 사진용 설정 주소), p(제품), w(운송장) }
 export function stampLines(shot) {
   const lines = [`${fmtTime(shot.t)}  ·  ${kindLabel(shot.kind)}`];
-  // here = GPS로 찾은 찍은 곳 주소.
-  // 상차 사진: 찍은 곳(없으면 a = 설정의 상차지 주소)을 "상차지"로. 배송지 사진: a = 고객 주소, 그 아래 찍은 곳.
+  // here = GPS로 찾은 찍은 곳 주소. 입력된 고객 주소는 넣지 않는다 (찍은 곳으로 오해하지 않게).
+  // 상차 사진은 주소를 못 찾으면 a(설정의 상차지 주소)를 쓴다.
   const here = String(shot.here || '').trim(), a = String(shot.a || '').trim();
-  if (shot.kind === 'load') { if (here || a) lines.push('상차지: ' + (here || a)); }
-  else {
-    if (a) lines.push('배송 주소: ' + a);
-    if (here) lines.push('찍은 곳: ' + here);
-  }
+  const addr = here || (shot.kind === 'load' ? a : '');
+  if (addr) lines.push(`${shot.kind === 'load' ? '상차지' : '배송지'}: ${addr}`);
   const g = fmtGps(shot.gps);
-  lines.push(g ? `${here ? 'GPS' : '찍은 곳 GPS'} ${g}` : 'GPS 위치 없음');
+  lines.push(g ? `GPS ${g}` : 'GPS 위치 없음');
   const info = [shot.p && String(shot.p).trim(), last4(shot.w) && `운송장 …${last4(shot.w)}`].filter(Boolean).join('  ·  ');
   if (info) lines.push(info);
   return lines;
