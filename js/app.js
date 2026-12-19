@@ -7,6 +7,7 @@ import { KINDS, kindLabel, fmtTime, fmtGps, gpsOk, photoName, defaultKind, photo
 import { putPhoto, delPhoto, photosOf, photoCounts, storageInfo, askPersist } from './photodb.js';
 import { blobWithExif } from './exif.js';
 import { parseListText } from './listtext.js';
+import { readPhotos } from './ocrlocal.js';
 import { startCamera, watchGps, stampImage, stampFile } from './camera.js';
 import { cloud, initCloud, syncSoon, syncNow, login, signup, logout, fetchPhotoBlob, photoDeleted, cloudLabel } from './cloud.js';
 import { readTable, readDelimited } from './xlsx.js';
@@ -674,29 +675,28 @@ function search(q) {
 }
 
 // ---------- 사진 → OCR → 검토 ----------
-async function ocr(file) {
-  toast('사진 읽는 중…');
-  const b64 = await new Promise((ok, no) => {
-    const img = new Image(); const url = URL.createObjectURL(file);
-    img.onload = () => {
-      const k = Math.min(1, 1800 / Math.max(img.width, img.height));
-      const c = document.createElement('canvas'); c.width = img.width * k; c.height = img.height * k;
-      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-      URL.revokeObjectURL(url); ok(c.toDataURL('image/jpeg', 0.85).split(',')[1]);
-    };
-    img.onerror = no; img.src = url;
-  });
+// 사전배송목록 사진 → 휴대폰 안에서 글자 읽기(무료) → 건별로 나누기 → 확인 화면.
+// (Claude API로 읽는 api/ocr.js는 키가 없어 지금은 안 씀)
+let ocrBusy = false;
+async function ocr(files) {
+  if (ocrBusy) return toast('아직 읽는 중이에요');
+  ocrBusy = true;
+  const box = $('#review');
+  box.innerHTML = `<div class="rv card"><b>사진 ${files.length}장 글자 읽는 중</b><p class="addr" id="ocrMsg">준비 중…</p><div class="prog"><i id="ocrBar" style="width:5%"></i></div></div>`;
   try {
-    const r = await fetch('/api/ocr', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ image: b64, mediaType: 'image/jpeg' }) });
-    const j = await r.json();
-    if (!r.ok) throw new Error(j.error || r.status);
-    S.review = (j.rows || []).map(x => ({ ...x, id: uid(), d: S.pd, st: 'todo', keep: true })); S.reviewSrc = 'photo';
-    if (!S.review.length) toast('읽은 건이 없어요');
-    renderReview();
+    const text = await readPhotos(files, m => {
+      const el = $('#ocrMsg'); if (el) el.textContent = m;
+      const pc = /(\d+)%/.exec(m); const bar = $('#ocrBar'); if (pc && bar) bar.style.width = Math.max(5, +pc[1]) + '%';
+    });
+    const rows = parseListText(text);
+    if (!rows.length) { toast('사진에서 건을 못 찾았어요 — 글자를 고쳐서 다시 나눠 보세요'); ocrBusy = false; return pasteBox(text); }
+    S.review = rows.map(x => ({ ...x, id: uid(), d: S.pd, st: 'todo', keep: true }));
+    S.reviewSrc = 'ocr'; S.reviewText = text; renderReview();
   } catch (e) {
-    if (/API 키/.test(e.message)) { toast('사진 읽기는 아직 꺼져 있어요 — 갤러리에서 글자 복사 후 붙여넣어 주세요'); return pasteBox(); }
-    toast('사진 읽기 실패: ' + e.message);
+    box.innerHTML = '';
+    toast('사진 읽기 실패: ' + (e?.message || e));
   }
+  ocrBusy = false;
 }
 
 // 사전배송목록 글자 붙여넣기 (무료): 갤러리 사진 → 글자 추출(T 버튼)·구글 렌즈 텍스트 복사 → 여기 붙여넣기
@@ -738,6 +738,7 @@ function renderReview() {
   if (!R) { $('#review').innerHTML = ''; return; }
   const miss = x => [!x.c && '이름', !x.a && '주소', !x.w && '운송장'].filter(Boolean);
   $('#review').innerHTML = `<div class="rv"><b>${S.reviewSrc === 'text' ? '붙여넣은 글' : '사진'}에서 ${R.length}건 나눔</b> — 맞는지 보고 넣기 (틀린 건 넣은 뒤 [수정])
+    ${S.reviewSrc === 'ocr' ? `<div class="card warnbox">휴대폰이 사진 글자를 읽은 거라 틀릴 수 있어요. <b>운송장 숫자</b>는 사진과 한 번 비교해 주세요. <button type="button" class="btn sm" id="rvText">읽은 글 보기·고치기</button></div>` : ''}
     ${R.map((x, i) => `<div class="card ${miss(x).length ? 'warn' : ''}"><label class="check"><input type="checkbox" data-rv="${i}" ${x.keep ? 'checked' : ''}>
       <b>${esc(x.c) || '(이름?)'}</b> · ${esc(x.p) || '(제품?)'} ×${x.q || 1}${x.fl ? ` · ${esc(x.fl)}층` : ''}</label>
       <div class="addr">${esc(x.a) || '(주소?)'}</div>
@@ -755,6 +756,7 @@ function renderReview() {
     S.review = null; S.reviewSrc = null; toast(n + '건 추가'); commit();
   };
   $('#rvNo').onclick = () => { S.review = null; renderReview(); };
+  const rt = $('#rvText'); if (rt) rt.onclick = () => { const t = S.reviewText || ''; pasteBox(); $('#plTxt').value = t; };
   document.querySelectorAll('[data-rv]').forEach(c => c.onchange = () => { R[+c.dataset.rv].keep = c.checked; });
 }
 
@@ -1179,7 +1181,7 @@ $('#qres').onclick = e => {
   const p = D.plans.find(x => x.id === c.dataset.jump);
   S.pd = p.d; S.found = p.id; $('#q').value = ''; $('#qres').innerHTML = ''; commit();
 };
-$('#ocrFile').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) ocr(f); };
+$('#ocrFile').onchange = e => { const fs = [...e.target.files]; e.target.value = ''; if (fs.length) ocr(fs); };
 
 render();
 refreshCounts();

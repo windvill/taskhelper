@@ -58,6 +58,17 @@ export function kindOfLine(line) {
   return '';
 }
 
+// 차례로 늘어나는 번호 줄 위치 (1, 2, 3 … 또는 3, 4, 5 …)
+function seqStarts(lines, kinds) {
+  const st = new Set(); let last = null;
+  lines.forEach((s, i) => {
+    if (kinds[i] !== 'seq') return;
+    const n = parseInt(s, 10);
+    if (last === null || n === last + 1) { st.add(i); last = n; }
+  });
+  return st;
+}
+
 const blank = () => ({ c: '', a: '', ph: '', p: '', q: 1, fl: '', w: '', on: '', t: '', m: '' });
 const add = (o, k, v) => { v = String(v).trim(); if (!v) return; o[k] = o[k] ? (k === 'a' || k === 'm' || k === 'p' ? `${o[k]} ${v}` : `${o[k]}, ${v}`) : v; };
 
@@ -77,7 +88,8 @@ function fill(lines) {
       continue;
     }
     const k = kindOfLine(s);
-    if (k === 'seq' || !k) continue;
+    if (k === 'seq') { const n = parseInt(s, 10); if (o.p && o.q === 1 && n > 0 && n < 100) o.q = n; continue; } // 표의 수량 칸
+    if (!k) continue;
     if (k === 'w') { add(o, 'w', s.match(RE.w).filter(isWaybill).map(digits).join(', ')); continue; }
     if (k === 'ph') { add(o, 'ph', s.match(RE.ph).join(', ')); continue; }
     // 한 줄에 여러 가지가 섞여 있으면 떼어 낸다 (전화·운송장·시간)
@@ -108,8 +120,30 @@ function fill(lines) {
 //  1) 칸 이름이 있으면 같은 칸 이름(예: 고객명)이 다시 나올 때 새 건
 //  2) 없으면 운송장 줄 기준 — 첫 운송장이 주소보다 먼저 나오면 운송장이 건의 시작, 아니면 끝
 //  3) 번호만 있는 줄(1, 2. 3) …)도 새 건
+// 글자 인식(OCR)·표에서 복사한 글 다듬기:
+//  - 표 칸 구분(| 또는 공백 3칸 이상)은 줄로 나눔
+//  - "가 짜 시 테 스 트" 처럼 한 글자씩 띄어 읽힌 건 붙임
+//  - "1. 9:30-10:30" 처럼 번호가 붙은 줄은 번호 줄 + 나머지로
+export function cleanLines(text) {
+  const out = [];
+  for (let line of String(text || '').replace(/\r/g, '').split('\n')) {
+    line = line.replace(/[｜¦]/g, '|').replace(/(^|\s)ㅣ(?=\s|[가-힣*])/g, '$1|'); // 글자 인식이 표 선을 'ㅣ'로 읽음
+    for (let cell of line.split(/\s*\|\s*|\s{3,}/)) {
+      cell = cell.trim();
+      if (!cell) continue;
+      // 한 글자씩 띄어진 한글 3개 이상 → 붙임
+      cell = cell.replace(/(?:^|\s)((?:[가-힣]\s){2,}[가-힣])(?=\s|$)/g, m => (m[0] === ' ' ? ' ' : '') + m.replace(/\s/g, '')
+        .replace(/([가-힣])(시|군|구|읍|면|리|로|길)(?=[가-힣])/g, '$1$2 ')); // 붙인 뒤 주소 낱말 사이는 다시 띄움
+      const sq = /^(\d{1,3})\s*[.)]\s*(?=\S)(.+)$/.exec(cell);
+      if (sq && (!/^\d/.test(sq[2]) || /^\d{1,2}\s*[:시]/.test(sq[2]))) { out.push(sq[1] + '.'); cell = sq[2].trim(); }
+      out.push(cell);
+    }
+  }
+  return out;
+}
+
 export function parseListText(text) {
-  const lines = String(text || '').replace(/\r/g, '').split('\n').map(s => s.trim()).filter(Boolean);
+  const lines = cleanLines(text);
   if (!lines.length) return [];
   const kinds = lines.map(kindOfLine);
   const lab = lines.map(labeled);
@@ -121,6 +155,12 @@ export function parseListText(text) {
   const labelCount = lab.filter(Boolean).length;
   if (firstLabel && labelCount >= 2 && lab.filter(x => x && x[0] === firstLabel).length >= 1) {
     lines.forEach((s, i) => { if ((lab[i] && lab[i][0] === firstLabel && cur.some(l => labeled(l)?.[0] === firstLabel)) || kinds[i] === 'seq') push(); cur.push(s); });
+    push();
+  } else if (seqStarts(lines, kinds).size >= 2) {
+    // 번호(1. 2. 3.)가 차례로 있으면 번호로만 나눈다 (운송장 뒤에 오는 비고도 같은 건에).
+    // 차례가 아닌 숫자 줄(표의 수량 칸 등)은 건 안에 남긴다.
+    const st = seqStarts(lines, kinds);
+    lines.forEach((s, i) => { if (st.has(i)) push(); else cur.push(s); });
     push();
   } else {
     const fw = kinds.indexOf('w'), fa = kinds.indexOf('a');
