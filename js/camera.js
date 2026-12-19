@@ -1,5 +1,6 @@
 // 사진 찍기: 후방 카메라 화면 + GPS 따라가기 + 사진 아래에 도장(시간·주소·GPS) 넣기.
 import { stampLines, fitSize, stampFont } from './photo.js';
+import { blobWithExif } from './exif.js';
 
 // 후방 카메라를 video에 띄운다. 돌려주는 것: { stop(), torch(on)|null }
 export async function startCamera(video) {
@@ -52,7 +53,9 @@ export async function stampImage(src, sw, sh, shot, max = 1600) {
     x.fillStyle = i === 0 ? '#ffd54a' : '#fff';
     x.fillText(fitText(x, t, w - pad * 3), pad * 1.6, h - band + pad + i * lh);
   });
-  return new Promise((ok, no) => c.toBlob(b => (b ? ok(b) : no(new Error('사진을 못 만들었어요'))), 'image/jpeg', 0.82));
+  const jpg = await new Promise((ok, no) => c.toBlob(b => (b ? ok(b) : no(new Error('사진을 못 만들었어요'))), 'image/jpeg', 0.82));
+  // 찍은 시각·GPS를 파일 안(EXIF)에도 넣는다 — 배송 앱 등이 촬영 정보 없는 사진을 거절하지 않게
+  return blobWithExif(jpg, { t: shot.t, gps: shot.gps, w, h }).catch(() => jpg);
 }
 
 // 너무 긴 줄은 끝을 … 으로

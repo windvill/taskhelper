@@ -5,6 +5,7 @@ import { matchCode, scanBox, notLoaded } from './load.js';
 import { startScanner, beep } from './scanner.js';
 import { KINDS, kindLabel, fmtTime, fmtGps, gpsOk, photoName, defaultKind, photoSummary } from './photo.js';
 import { putPhoto, delPhoto, photosOf, photoCounts, storageInfo, askPersist } from './photodb.js';
+import { blobWithExif } from './exif.js';
 import { startCamera, watchGps, stampImage, stampFile } from './camera.js';
 import { cloud, initCloud, syncSoon, syncNow, login, signup, logout, fetchPhotoBlob, photoDeleted, cloudLabel } from './cloud.js';
 import { readTable, readDelimited } from './xlsx.js';
@@ -537,16 +538,19 @@ function openPhoto(p) {
       <div class="row"><button class="btn main" data-pv="close">사진 닫기</button></div>`;
   };
   // 여러 장 한 번에 보내기 (카톡 등). 다른 폰 사진 중 아직 못 받은 건 빼고 보낸다.
-  const shareMany = phs => {
+  // 예전에 찍어 EXIF(찍은 시각·GPS)가 없는 사진은 보낼 때 넣는다
+  const exifed = ph => blobWithExif(ph.blob, { t: ph.t, gps: ph.gps }).catch(() => ph.blob);
+  const shareMany = async phs => {
     const ok = phs.filter(x => x.blob).sort((a, b) => a.t - b.t);
     if (!ok.length) return toast('보낼 사진이 아직 안 받아졌어요');
-    const files = ok.map(x => new File([x.blob], x.name, { type: 'image/jpeg' }));
+    const blobs = await Promise.all(ok.map(exifed));
+    const files = ok.map((x, i) => new File([blobs[i]], x.name, { type: 'image/jpeg', lastModified: x.t }));
     const skip = phs.length - ok.length;
     if (navigator.canShare?.({ files })) {
       if (skip) toast(`다른 폰 사진 ${skip}장은 아직 못 받아서 빼고 보내요`);
       return navigator.share({ files }).then(() => { if (sel) { sel = null; drawThumbs(); } }).catch(() => {});
     }
-    ok.forEach(x => saveBlob(x.name, x.blob));
+    ok.forEach((x, i) => saveBlob(x.name, blobs[i]));
     toast(`보내기가 안 되는 브라우저라 ${ok.length}장 저장했어요`);
   };
   dlg.onclick = async e => {
@@ -567,7 +571,7 @@ function openPhoto(p) {
     const pv = e.target.closest('[data-pv]'); if (!pv || !viewing) return;
     const ph = viewing, a = pv.dataset.pv;
     if (a === 'close') return view(null);
-    if (a === 'save') { saveBlob(ph.name, ph.blob); return toast('Download 폴더(갤러리)에 저장'); }
+    if (a === 'save') { saveBlob(ph.name, await exifed(ph)); return toast('Download 폴더(갤러리)에 저장'); }
     if (a === 'share') return shareMany([ph]);
     if (a === 'del') {
       if (!pv.dataset.arm) { pv.dataset.arm = 1; pv.textContent = '한 번 더 누르면 삭제'; return; }
