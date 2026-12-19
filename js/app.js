@@ -6,6 +6,7 @@ import { startScanner, beep } from './scanner.js';
 import { KINDS, kindLabel, fmtTime, fmtGps, gpsOk, photoName, defaultKind, photoSummary } from './photo.js';
 import { putPhoto, delPhoto, photosOf, photoCounts, storageInfo, askPersist } from './photodb.js';
 import { blobWithExif } from './exif.js';
+import { parseListText } from './listtext.js';
 import { startCamera, watchGps, stampImage, stampFile } from './camera.js';
 import { cloud, initCloud, syncSoon, syncNow, login, signup, logout, fetchPhotoBlob, photoDeleted, cloudLabel } from './cloud.js';
 import { readTable, readDelimited } from './xlsx.js';
@@ -689,20 +690,47 @@ async function ocr(file) {
     const r = await fetch('/api/ocr', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ image: b64, mediaType: 'image/jpeg' }) });
     const j = await r.json();
     if (!r.ok) throw new Error(j.error || r.status);
-    S.review = (j.rows || []).map(x => ({ ...x, id: uid(), d: S.pd, st: 'todo', keep: true }));
+    S.review = (j.rows || []).map(x => ({ ...x, id: uid(), d: S.pd, st: 'todo', keep: true })); S.reviewSrc = 'photo';
     if (!S.review.length) toast('읽은 건이 없어요');
     renderReview();
   } catch (e) {
+    if (/API 키/.test(e.message)) { toast('사진 읽기는 아직 꺼져 있어요 — 갤러리에서 글자 복사 후 붙여넣어 주세요'); return pasteBox(); }
     toast('사진 읽기 실패: ' + e.message);
   }
+}
+
+// 사전배송목록 글자 붙여넣기 (무료): 갤러리 사진 → 글자 추출(T 버튼)·구글 렌즈 텍스트 복사 → 여기 붙여넣기
+function pasteBox() {
+  S.review = null;
+  $('#review').innerHTML = `<div class="rv card"><b>사전배송목록 글자 붙여넣기</b>
+    <p class="addr">갤러리에서 목록 사진을 열고 <b>T(글자 추출)</b> 버튼 → 전체 선택 → 복사. 여러 장이면 이어서 붙여넣어도 돼요. 넣기 전에 확인 화면이 나와요.</p>
+    <textarea id="plTxt" class="cpout" rows="8" placeholder="여기를 길게 눌러 붙여넣기"></textarea>
+    <div class="row"><button class="btn main" id="plGo">나눠 보기</button><button class="btn" id="plClip">복사한 글 가져오기</button><button class="btn" id="plNo">닫기</button></div></div>`;
+  const go = () => {
+    const rows = parseListText($('#plTxt').value);
+    if (!rows.length) return toast('나눌 수 있는 건을 못 찾았어요');
+    S.review = rows.map(x => ({ ...x, id: uid(), d: S.pd, st: 'todo', keep: true }));
+    S.reviewSrc = 'text'; renderReview(); scrollTo(0, $('#review').offsetTop - 10);
+  };
+  $('#plGo').onclick = go;
+  $('#plClip').onclick = async () => {
+    try { const t = await navigator.clipboard.readText(); if (!t.trim()) return toast('복사한 글이 없어요'); $('#plTxt').value = t; go(); }
+    catch { toast('칸을 길게 눌러 붙여넣기 해 주세요'); $('#plTxt').focus(); }
+  };
+  $('#plNo').onclick = () => { $('#review').innerHTML = ''; };
+  $('#plTxt').focus();
 }
 
 function renderReview() {
   const R = S.review;
   if (!R) { $('#review').innerHTML = ''; return; }
-  $('#review').innerHTML = `<div class="rv"><b>사진에서 ${R.length}건 읽음</b> — 확인 후 넣기
-    ${R.map((x, i) => `<div class="card"><label class="check"><input type="checkbox" data-rv="${i}" ${x.keep ? 'checked' : ''}>
-      <b>${esc(x.c)}</b> · ${esc(x.p)} ×${x.q || 1}</label><div class="addr">${esc(x.a)} · 운송장 ${esc(x.w)}</div></div>`).join('')}
+  const miss = x => [!x.c && '이름', !x.a && '주소', !x.w && '운송장'].filter(Boolean);
+  $('#review').innerHTML = `<div class="rv"><b>${S.reviewSrc === 'text' ? '붙여넣은 글' : '사진'}에서 ${R.length}건 나눔</b> — 맞는지 보고 넣기 (틀린 건 넣은 뒤 [수정])
+    ${R.map((x, i) => `<div class="card ${miss(x).length ? 'warn' : ''}"><label class="check"><input type="checkbox" data-rv="${i}" ${x.keep ? 'checked' : ''}>
+      <b>${esc(x.c) || '(이름?)'}</b> · ${esc(x.p) || '(제품?)'} ×${x.q || 1}${x.fl ? ` · ${esc(x.fl)}층` : ''}</label>
+      <div class="addr">${esc(x.a) || '(주소?)'}</div>
+      <div class="addr">${x.t ? `🕘 ${esc(x.t)} · ` : ''}${x.ph ? `📞 ${esc(x.ph)} · ` : ''}운송장 ${esc(x.w) || '-'}${x.m ? ` · 📝 ${esc(x.m)}` : ''}</div>
+      ${miss(x).length ? `<div class="addr red">못 찾음: ${miss(x).join(', ')}</div>` : ''}</div>`).join('')}
     <div class="row"><button class="btn main" id="rvOk">${S.pd} 배송 예정에 넣기</button><button class="btn" id="rvNo">취소</button></div></div>`;
   $('#rvOk').onclick = () => {
     const base = D.plans.filter(p => p.d === S.pd).length;
@@ -712,7 +740,7 @@ function renderReview() {
       if (x.w && have.has(x.w)) return;
       const { keep, ...p } = x; p.o = base + i; D.plans.push(p); n++;
     });
-    S.review = null; toast(n + '건 추가'); commit();
+    S.review = null; S.reviewSrc = null; toast(n + '건 추가'); commit();
   };
   $('#rvNo').onclick = () => { S.review = null; renderReview(); };
   document.querySelectorAll('[data-rv]').forEach(c => c.onchange = () => { R[+c.dataset.rv].keep = c.checked; });
@@ -1129,6 +1157,7 @@ $('#planList').onclick = planAction;
 $('#calBox').onclick = calAction;
 $('#planList').onchange = planTime;
 $('#addPlan').onclick = () => editPlan(null);
+$('#pasteList').onclick = () => pasteBox();
 $('#addItem').onclick = () => editItem(null);
 $('#recList').onclick = e => { const c = e.target.closest('[data-item]'); if (c) editItem(D.items.find(i => i.id === c.dataset.item)); };
 $('#q').oninput = e => search(e.target.value);
