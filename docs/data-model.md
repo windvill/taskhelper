@@ -58,6 +58,7 @@
 
 ## 정산 기준 (회사 기준, 수시 변경)
 - 최근 정산서 > 이전 정산서 > 품목별 단가표
+- 정산서 단가는 따로 저장하지 않고 `stl`에서 그때그때 계산 (`js/ratebook.js`): 제품명(띄어쓰기·괄호 무시)별 1개 설치비. 배송 완료 때 설치비 = 정산서 금액 × 수량, 없으면 presets
 
 ## 클라우드 (Supabase, `docs/supabase.sql`)
 - `recs` 표 한 줄 = 예정 1건(kind=plan) / 기록 1건(item) / 사진 정보 1장(photo) / 설정 묶음(meta: rates·presets·co·prefs·stl). data에 앱 객체 그대로(jsonb), deleted=지움 표시, updated_at은 서버 시계

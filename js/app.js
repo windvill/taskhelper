@@ -1,5 +1,5 @@
 import { load, save, uid, importJSON, exportJSON } from './store.js';
-import { calc, guessFee } from './rates.js';
+import { calc } from './rates.js';
 import { groupKey, boxes, loaded, sortByTime, daySummary, toggleCs, monthCal, SHEET_HEAD, sheetRows } from './plan.js';
 import { matchCode, scanBox, notLoaded } from './load.js';
 import { startScanner, beep } from './scanner.js';
@@ -12,6 +12,7 @@ import { startCamera, watchGps, stampImage, stampFile } from './camera.js';
 import { cloud, initCloud, syncSoon, syncNow, login, signup, logout, fetchPhotoBlob, photoDeleted, cloudLabel } from './cloud.js';
 import { readTable, readDelimited } from './xlsx.js';
 import { parseRows, mainMonth, reconcile, issueText, kindName } from './settle.js';
+import { feeBook, feeFor, liftRate, presetDiffs, fillable } from './ratebook.js';
 import { stopsOf, leftStops, chunks, naverRouteHref, naverOneHref, NAVER_MAX } from './route.js';
 import { NAV_APPS, DEFAULT_SMS, phones, fmtPhone, telHref, smsHref, fillSms, navHref, isAndroid } from './contact.js';
 
@@ -50,6 +51,9 @@ function toast(msg) {
 }
 
 // ---------- 헤더 (월 합계) ----------
+// 정산서에서 읽은 제품별 설치비 (최근 정산서 > 이전 정산서 > 자주 하는 제품)
+const book = () => feeBook(D.stl, D.items);
+
 function monthItems(ym = S.ym) { return D.items.filter(i => (i.d || '').startsWith(ym)); }
 function sums(list) {
   const s = { n: 0, fee: 0, la: 0, da: 0, aa: 0, total: 0, days: new Set(), lifts: 0, byFloor: {} };
@@ -194,12 +198,14 @@ function planTime(e) {
 function finish(p, { lq, fl }) {
   p.st = 'done'; p.ev = lq ? 0 : 1;
   if (fl !== '' && fl != null) p.fl = fl;
-  const it = { id: uid(), d: p.d, t: p.t, c: p.c, a: p.a, p: p.p, q: p.q || 1, w: p.w, on: p.on, m: p.m, ph: p.ph, fl: p.fl ?? '', lq, fee: guessFee(p.p, D.presets) ?? 0 };
+  const it = { id: uid(), d: p.d, t: p.t, c: p.c, a: p.a, p: p.p, q: p.q || 1, w: p.w, on: p.on, m: p.m, ph: p.ph, fl: p.fl ?? '', lq, fee: 0 };
+  const g = feeFor(p.p, it.q, book(), D.presets);
+  it.fee = g.fee ?? 0;
   D.items.push(it); p.rid = it.id;
   const la = calc(it, D.rates).la;
   toast([
     '배송 기록에 추가',
-    it.fee ? '설치비 ' + won(it.fee) : '설치비를 입력하세요',
+    it.fee ? '설치비 ' + won(it.fee) + (g.src === 'stl' ? ` (${+g.ym.slice(5)}월 정산서)` : '') : '설치비를 입력하세요',
     la ? `양중 ${it.fl}층 ${won(la)}` : '',
   ].filter(Boolean).join(' · '));
   commit();
@@ -829,7 +835,7 @@ function editItem(it) {
   const chips = `<div class="lbl2">자주 하는 제품 (누르면 제품명·설치비 채움)</div><div class="chips scroll">${D.presets.map((p, k) => `<button type="button" class="chip" data-pre="${k}">${esc(p.n)} · ${won(p.fee)}</button>`).join('')}</div>
     <div class="ftot">이 건 합계 <b id="fTot">${won(calc(it, D.rates).total)}</b></div>`;
   openDialog(isNew ? '배송 기록 추가' : '배송 기록 수정', ITEM_FIELDS, { ...it }, v => {
-    if (!v.fee && v.p) v.fee = guessFee(v.p, D.presets) ?? 0;
+    if (!v.fee && v.p) v.fee = feeFor(v.p, v.q, book(), D.presets).fee ?? 0;
     // 기록장에서 옮겨 온 고정 금액(la·da)은 층·양중·내림 수량을 바꿨을 때만 지우고 지금 단가로 다시 계산
     if (['lq', 'fl'].some(k => String(v[k] ?? '') !== String(it[k] ?? ''))) delete it.la;
     if (['sq', 'bq', 'mq'].some(k => String(v[k] ?? '') !== String(it[k] ?? ''))) delete it.da;
@@ -888,6 +894,7 @@ function renderSet() {
   const s = sums(monthItems());
   const co = D.co[S.ym];
   const miss = monthItems().filter(i => !+i.fee).length;
+  const fill = miss ? fillable(monthItems(), book()) : [];
   const qty = monthItems().reduce((a, i) => a + (+i.q || 1), 0);
   const floors = Object.entries(s.byFloor).sort((a, b) => a[0] - b[0]).map(([f, n]) => `${f}층 ${n}건`).join(', ');
   $('#setBox').innerHTML = `<table class="s">
@@ -899,7 +906,7 @@ function renderSet() {
     <tr><td>조립 프로모션</td><td>${won(s.aa)}</td></tr>
     <tr class="tot"><td>합계</td><td>${won(s.total)}</td></tr>
   </table>
-  ${miss ? `<div class="card warnbox">설치용역비가 비어 있는 기록이 <b>${miss}건</b> 있어요. 기록 탭에서 눌러 금액을 넣으면 합계에 들어가요.</div>` : ''}
+  ${miss ? `<div class="card warnbox">설치용역비가 비어 있는 기록이 <b>${miss}건</b> 있어요. 기록 탭에서 눌러 금액을 넣으면 합계에 들어가요.${fill.length ? `<button class="btn sm" id="fillFee" style="margin-top:8px">정산서 금액으로 ${fill.length}건 채우기</button>` : ''}</div>` : ''}
   <label class="f"><span>회사 정산서 금액 (받으면 입력)</span><input id="coAmt" type="number" inputmode="numeric" value="${co ?? ''}"></label>
   ${co ? `<div class="card">차이: <b>${won(co - s.total)}</b> ${co - s.total === 0 ? '— 일치' : co > s.total ? '— 회사가 더 많음' : '— 내 기록이 더 많음 (누락 확인)'}</div>` : ''}
   <div class="row"><button class="btn" id="cpSum">요약 복사</button><button class="btn" id="cpSheet">엑셀 붙여넣기용 복사</button><button class="btn" id="dlCsv">CSV 저장</button></div>
@@ -907,6 +914,8 @@ function renderSet() {
   <h3>회사 정산서 대조</h3>
   <div id="stlBox">${stlHtml()}</div>`;
   stlBind();
+  const ff = $('#fillFee');
+  if (ff) ff.onclick = () => { for (const x of fill) x.it.fee = x.fee; commit(); toast(`설치비 ${fill.length}건 채움 (정산서 금액)`); };
   $('#coAmt').onchange = e => { const v = e.target.value; v === '' ? delete D.co[S.ym] : D.co[S.ym] = +v; commit(); };
   $('#cpSum').onclick = () => {
     const t = `${S.ym} 정산\n건수 ${s.n}건 · 근무 ${s.days.size}일\n설치비 ${won(s.fee)}\n양중비 ${won(s.la)} (${s.lifts}건)\n내림 ${won(s.da)}\n조립 ${won(s.aa)}\n합계 ${won(s.total)}`;
@@ -1064,6 +1073,32 @@ function renderCloud() {
   };
 }
 
+// ---------- 정산서에서 읽은 단가 (단가표 자동 갱신) ----------
+// 배송 완료·기록 저장 때 설치비는 정산서 금액(같은 제품명)이 먼저 들어가고, 없으면 자주 하는 제품.
+// 양중 층당 금액은 지난 기록 합계까지 바뀌므로 자동으로 안 바꾸고 버튼으로 바꾼다.
+function bookHtml() {
+  const yms = Object.keys(D.stl || {}).filter(k => D.stl[k]?.rows?.length).sort();
+  if (!yms.length) return `<p class="addr">[정산] 탭에 회사 정산서를 넣으면 제품별 설치비를 거기서 읽어 와요. 배송 완료 때 같은 제품이면 그 금액이 먼저 들어가요 (최근 정산서 > 이전 정산서 > 위 자주 하는 제품).</p>`;
+  const B = book(), L = liftRate(D.stl, D.items), pd = presetDiffs(D.presets, B);
+  const mo = ym => +ym.slice(5) + '월';
+  let h = `<p class="addr">정산서 ${yms.map(mo).join('·')} · 제품 ${B.size}개. 배송 완료 때 같은 제품명이면 최근 정산서 금액이 먼저 들어가요.</p>`;
+  if (L && L.lift !== +D.rates.lift) h += `<div class="card warnbox">${mo(L.ym)} 정산서 양중은 층당 <b>${won(L.lift)}</b> (${L.n}건${L.odd ? `, 다른 금액 ${L.odd}건` : ''}) — 지금 설정 ${won(D.rates.lift)}
+    <div class="addr">바꾸면 금액이 고정 안 된 지난 기록 합계도 새 금액으로 다시 계산돼요.</div><button class="btn sm" id="bkLift" data-v="${L.lift}">양중 층당 ${won(L.lift)}으로 바꾸기</button></div>`;
+  else if (L) h += `<p class="addr">양중 층당 ${won(L.lift)} — ${mo(L.ym)} 정산서와 같음 ✓</p>`;
+  if (pd.length) h += `<div class="card warnbox">자주 하는 제품 중 정산서와 금액이 다른 것 ${pd.length}개<div class="addr">${pd.map(x => `${esc(x.n)} ${won(x.fee)} → ${won(x.to)} (${mo(x.ym)})`).join('<br>')}</div><button class="btn sm" id="bkPre">정산서 금액으로 바꾸기</button></div>`;
+  const list = [...B.values()].sort((a, b) => b.ym.localeCompare(a.ym) || b.cnt - a.cnt);
+  const changed = list.filter(x => x.prev != null && x.prev !== x.fee).length;
+  if (list.length) h += `<details class="card"><summary>제품별 설치비 ${list.length}개 보기${changed ? ` · 지난 정산서와 달라진 것 ${changed}개` : ''}</summary>
+    <table class="s">${list.map(x => `<tr><td>${esc(x.n)}<div class="addr">${mo(x.ym)} ${x.cnt}건${x.prev != null && x.prev !== x.fee ? ` · <span class="red">${mo(x.prevYm)} ${won(x.prev)}</span>` : ''}</div></td><td>${won(x.fee)}</td></tr>`).join('')}</table></details>`;
+  return h;
+}
+function bookBind() {
+  const lb = $('#bkLift');
+  if (lb) lb.onclick = () => { D.rates.lift = +lb.dataset.v; commit(); toast('양중 층당 ' + won(D.rates.lift)); };
+  const pb = $('#bkPre');
+  if (pb) pb.onclick = () => { const pd = presetDiffs(D.presets, book()); for (const x of pd) D.presets[x.i].fee = x.to; commit(); toast(`자주 하는 제품 ${pd.length}개 고침`); };
+}
+
 // ---------- 단가 설정 ----------
 function renderRate() {
   const R = D.rates;
@@ -1078,6 +1113,8 @@ function renderRate() {
     <h3>제품별 설치비</h3>
     ${D.presets.map((p, i) => `<div class="row"><input class="search" style="margin:0;flex:2" data-pn="${i}" value="${esc(p.n)}"><input class="search" style="margin:0;flex:1" data-pf="${i}" type="number" value="${p.fee}"><button class="btn sm warn" data-pd="${i}">삭제</button></div>`).join('')}
     <button class="btn" id="addPreset">제품 추가</button>
+    <h3>정산서에서 읽은 단가</h3>
+    <div id="bookBox">${bookHtml()}</div>
     <h3>현장 바로가기</h3>
     <label class="f"><span>길찾기 앱</span><select id="navApp">${NAV_APPS.map(a => `<option value="${a.k}" ${(D.prefs.nav || 'kakao') === a.k ? 'selected' : ''}>${a.label}</option>`).join('')}</select></label>
     <label class="f"><span>문자 기본 내용 — {이름} {날짜} {시간} {제품} {주소} 는 자동으로 바뀌어요</span><textarea id="smsTpl" rows="3">${esc(D.prefs.sms || DEFAULT_SMS)}</textarea></label>
@@ -1110,6 +1147,7 @@ function renderRate() {
     el.textContent = `앱 안 사진 ${S.pall}장 · 쓰는 공간 ${mb(si.used)}${si.quota ? ' / 한도 ' + mb(si.quota) : ''}${si.persisted ? ' · 자동 삭제 안 됨' : ''}. 사진은 이 휴대폰에만 있어요 (JSON 내보내기에 안 들어감).`;
   });
   $('#smsReset').onclick = () => { delete D.prefs.sms; commit(); };
+  bookBind();
   $('#addPreset').onclick = () => { D.presets.push({ n: '새 제품', fee: 0 }); commit(); };
   $('#exp').onclick = () => download(`배송정산_백업_${today()}.json`, exportJSON(D), 'application/json');
   $('#imp').onchange = async e => {
