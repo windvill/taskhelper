@@ -125,7 +125,7 @@ function renderPlan() {
         <div class="ch"><div class="sp"><b>${esc(p.p) || '(제품명 없음)'}</b> ×${p.q || 1}
           <div class="meta">운송장 ${esc(p.w) || '-'}${p.on ? ` · 주문 ${esc(p.on)}` : ''}${p.pics?.length ? ` · 기록장 사진 ${p.pics.length}장` : ''}</div>
           ${p.on ? '' : '<button class="need" data-act="edit">+ 주문번호 입력</button>'}</div>
-          <button class="btn sm pbtn ${S.pc[p.id] ? 'has' : ''}" data-act="photo" aria-label="사진">📷${S.pc[p.id] ? ' ' + S.pc[p.id] : ''}</button><button class="btn sm" data-act="edit">수정</button></div>
+          ${D.prefs.photoBtn === 1 ? `<button class="btn sm pbtn ${S.pc[p.id] ? 'has' : ''}" data-act="photo" aria-label="사진">📷${S.pc[p.id] ? ' ' + S.pc[p.id] : ''}</button>` : ''}<button class="btn sm" data-act="edit">수정</button></div>
         ${p.st === 'done' || p.st === 'skip' ? '' : `<div class="chips">${Array.from({ length: bxn }, (_, i) => `<button class="chip ${i < lb ? 'ok' : ''}" data-act="box" data-i="${i}">박스 ${i + 1}/${bxn} · ${i < lb ? '상차 ✓' : '상차 전'}</button>`).join('')}</div>`}
         <div class="fin">${p.st === 'done'
           ? `<button class="btn sm done-rec" data-act="rec">✓ 완료 · ${won(rec ? calc(rec, D.rates).total : 0)}${liftTag(p)}</button><span class="sp"></span><button class="btn sm" data-act="undo">되돌리기</button>`
@@ -1085,6 +1085,7 @@ function renderRate() {
     <h3>클라우드 (두 폰 같이 쓰기)</h3>
     <div id="cloudBox"></div>
     <h3>사진</h3>
+    <label class="check"><input type="checkbox" id="phBtn" ${D.prefs.photoBtn === 1 ? 'checked' : ''}> 배송 카드에 📷 사진 버튼 보이기 (쿠팡이 앱 사진을 안 받아서 기본은 숨김 · 찍어 둔 사진은 켜면 다시 보여요)</label>
     <label class="f"><span>상차지 주소 — 상차 사진엔 GPS로 찾은 주소가 자동으로 들어가요. 주소를 못 찾을 때(신호 없음)만 이걸 써요</span><input id="loadAddr" class="search" style="margin:0" placeholder="예: ○○시 ○○구 ○○로 12 (○○물류)" value="${esc(D.prefs.loadAddr || '')}"></label>
     <label class="check"><input type="checkbox" id="phSave" ${D.prefs.photoSave === 0 ? '' : 'checked'}> 찍을 때 휴대폰(갤러리 › Download)에도 바로 저장</label>
     <p class="addr" id="phInfo">사진 저장 공간 확인 중…</p>
@@ -1101,6 +1102,7 @@ function renderRate() {
   // 칠 때마다 바로 저장 (다시 그리지 않음 — 화면이 바뀌어도 글자가 안 날아가게). 칸에서 나가면 한 번 알림.
   $('#loadAddr').oninput = e => { const v = e.target.value.trim(); if (v) D.prefs.loadAddr = v; else delete D.prefs.loadAddr; save(D); syncSoon(3000); };
   $('#loadAddr').onchange = e => toast(e.target.value.trim() ? '상차지 주소 저장' : '상차지 주소 지움');
+  $('#phBtn').onchange = e => { D.prefs.photoBtn = e.target.checked ? 1 : 0; commit(); toast(e.target.checked ? '사진 버튼 보임' : '사진 버튼 숨김'); };
   $('#phSave').onchange = e => { D.prefs.photoSave = e.target.checked ? 1 : 0; commit(); };
   storageInfo().then(si => {
     const el = $('#phInfo'); if (!el) return;
