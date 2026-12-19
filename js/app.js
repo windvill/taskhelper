@@ -700,10 +700,10 @@ async function ocr(file) {
 }
 
 // 사전배송목록 글자 붙여넣기 (무료): 갤러리 사진 → 글자 추출(T 버튼)·구글 렌즈 텍스트 복사 → 여기 붙여넣기
-function pasteBox() {
+function pasteBox(text = '') {
   S.review = null;
   $('#review').innerHTML = `<div class="rv card"><b>사전배송목록 글자 붙여넣기</b>
-    <p class="addr">갤러리에서 목록 사진을 열고 <b>T(글자 추출)</b> 버튼 → 전체 선택 → 복사. 여러 장이면 이어서 붙여넣어도 돼요. 넣기 전에 확인 화면이 나와요.</p>
+    <p class="addr">갤러리에서 목록 사진을 열고 <b>T(글자 추출)</b> 버튼 → 전체 선택 → <b>공유 → 배송정산</b>을 고르면 바로 여기로 와요 (또는 복사 후 붙여넣기). 여러 장이면 이어서 붙여넣어도 돼요. 넣기 전에 확인 화면이 나와요.</p>
     <textarea id="plTxt" class="cpout" rows="8" placeholder="여기를 길게 눌러 붙여넣기"></textarea>
     <div class="row"><button class="btn main" id="plGo">나눠 보기</button><button class="btn" id="plClip">복사한 글 가져오기</button><button class="btn" id="plNo">닫기</button></div></div>`;
   const go = () => {
@@ -718,7 +718,19 @@ function pasteBox() {
     catch { toast('칸을 길게 눌러 붙여넣기 해 주세요'); $('#plTxt').focus(); }
   };
   $('#plNo').onclick = () => { $('#review').innerHTML = ''; };
-  $('#plTxt').focus();
+  if (text) { $('#plTxt').value = text; go(); } else $('#plTxt').focus();
+}
+
+// 다른 앱(갤럭시 글자 추출 등)에서 "공유 → 배송정산"으로 글을 보내면 바로 나눠 보기.
+// 낮 12시 넘어서 받으면 내일 목록으로 본다 (사전배송목록은 전날 받음).
+function openShared() {
+  const q = new URLSearchParams(location.search);
+  if (q.get('share') !== 'list') return;
+  const text = [q.get('title'), q.get('text'), q.get('url')].filter(Boolean).join('\n');
+  history.replaceState(null, '', location.pathname);
+  if (!text.trim()) return;
+  S.view = 'plan'; S.pd = new Date().getHours() >= 12 ? addDays(today(), 1) : today(); S.found = null;
+  commit(); pasteBox(text);
 }
 
 function renderReview() {
@@ -1171,6 +1183,7 @@ $('#ocrFile').onchange = e => { const f = e.target.files[0]; e.target.value = ''
 
 render();
 refreshCounts();
+openShared();
 initCloud(D, {
   onStatus: () => { renderHead(); if (S.view === 'rate') renderCloud(); },
   onChange: n => { save(D); render(); toast(`다른 폰에서 ${n}건 받음`); },
