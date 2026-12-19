@@ -40,12 +40,27 @@ function ifd(entries, base, next = 0) {
   return [...out, ...data];
 }
 
-// APP1 Exif 세그먼트 바이트. meta: { t(ms), gps: {lat,lng,acc}|null, w, h }
-export function exifSegment({ t, gps, w, h }) {
+// 이 휴대폰의 실제 제조사·모델 (갤럭시 크롬은 모델명을 알려 준다: SM-S918N 등). 못 알면 빈 값.
+let dev = null;
+export async function deviceInfo() {
+  if (dev) return dev;
+  dev = { make: '', model: '' };
+  try {
+    const h = await navigator.userAgentData?.getHighEntropyValues?.(['model', 'platform']);
+    const model = (h?.model || '').trim();
+    if (model) dev = { make: /^SM-|^Galaxy/i.test(model) ? 'samsung' : '', model };
+  } catch { /* 모르면 비워 둠 */ }
+  return dev;
+}
+
+// APP1 Exif 세그먼트 바이트. meta: { t(ms), gps: {lat,lng,acc}|null, w, h, make, model }
+// 프로그램 이름(Software)은 넣지 않는다 — "편집된 사진"으로 보여 거절될 수 있어서.
+export function exifSegment({ t, gps, w, h, make = '', model = '' }) {
   const dt = exifDate(t), tz = tzStr(t);
   const ifd0 = off => [
+    ...(make ? [[0x010f, 2, make]] : []),    // 제조사
+    ...(model ? [[0x0110, 2, model]] : []),  // 모델
     [0x0112, 3, 1],                 // 방향: 그대로
-    [0x0131, 2, 'taskhelper'],      // 만든 프로그램
     [0x0132, 2, dt],                // 날짜
     [0x8769, 4, off.exif],          // Exif IFD 위치
     ...(gps ? [[0x8825, 4, off.gps]] : []),
@@ -91,11 +106,23 @@ export function hasExif(u) {
   return false;
 }
 
+// 12/19 첫 버전이 넣은 EXIF(프로그램 이름 taskhelper)인가 — 그건 새로 바꿔 넣는다
+const OLD = [...'taskhelper'].map(c => c.charCodeAt(0));
+function oldExif(u) {
+  if (!(u[2] === 0xff && u[3] === 0xe1)) return false;
+  const end = 4 + (u[4] << 8 | u[5]);
+  outer: for (let i = 4; i < end - OLD.length; i++) { for (let k = 0; k < OLD.length; k++) if (u[i + k] !== OLD[k]) continue outer; return true; }
+  return false;
+}
+
 // JPEG 바이트에 EXIF 넣기 (맨 앞 SOI 바로 뒤, JFIF APP0는 뺌 — EXIF 규격). 이미 있으면 그대로.
 export function withExif(u, meta) {
-  if (u[0] !== 0xff || u[1] !== 0xd8 || hasExif(u)) return u;
+  if (u[0] !== 0xff || u[1] !== 0xd8) return u;
+  const old = oldExif(u);
+  if (hasExif(u) && !old) return u;
   let p = 2;
-  if (u[2] === 0xff && u[3] === 0xe0) p = 4 + (u[4] << 8 | u[5]);
+  if (old) p = 4 + (u[4] << 8 | u[5]);
+  else if (u[2] === 0xff && u[3] === 0xe0) p = 4 + (u[4] << 8 | u[5]);
   const seg = exifSegment(meta);
   const out = new Uint8Array(2 + seg.length + u.length - p);
   out.set([0xff, 0xd8]); out.set(seg, 2); out.set(u.subarray(p), 2 + seg.length);
@@ -105,6 +132,6 @@ export function withExif(u, meta) {
 // 브라우저용: Blob → EXIF 들어간 Blob
 export async function blobWithExif(blob, meta) {
   const u = new Uint8Array(await blob.arrayBuffer());
-  const o = withExif(u, meta);
+  const o = withExif(u, { ...(await deviceInfo()), ...meta });
   return o === u ? blob : new Blob([o], { type: 'image/jpeg' });
 }

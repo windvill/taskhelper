@@ -18,6 +18,15 @@ ok(exifDate(t) === '2026:12:19 14:32:05', '날짜 형식');
 const seg = exifSegment({ ...meta, gps: null });
 ok(seg.length < exifSegment(meta).length && !String.fromCharCode(...seg).includes('N\0'), 'GPS 없으면 GPS 칸 없음');
 
+const dm = withExif(fake, { ...meta, make: 'samsung', model: 'SM-TEST1' });
+const txt = String.fromCharCode(...dm);
+ok(txt.includes('samsung') && txt.includes('SM-TEST1') && !txt.includes('taskhelper'), '제조사·모델 넣고 프로그램 이름은 안 넣음');
+// 예전 버전(taskhelper 들어간 EXIF) 사진은 새 EXIF로 바꿈
+const oldSeg = [0xff, 0xe1, 0, 26, 0x45, 0x78, 0x69, 0x66, 0, 0, ...[...'MM*  taskhelper   '].map(c => c.charCodeAt(0)), 0, 0, 0, 0];
+const oldJpg = new Uint8Array([0xff, 0xd8, ...oldSeg, 0xff, 0xda, 0, 2, 1, 0xff, 0xd9]);
+const re = withExif(oldJpg, { ...meta, make: 'samsung', model: 'SM-TEST1' });
+ok(re !== oldJpg && !String.fromCharCode(...re).includes('taskhelper') && String.fromCharCode(...re).includes('SM-TEST1') && re.at(-1) === 0xd9, '예전 EXIF 바꿔 넣기');
+
 // 실제 JPEG로 만들어 두면 다른 프로그램(PIL)으로 읽어 확인
 const [, , inp, outp] = process.argv;
-if (inp && outp) writeFileSync(outp, withExif(new Uint8Array(readFileSync(inp)), meta));
+if (inp && outp) writeFileSync(outp, withExif(new Uint8Array(readFileSync(inp)), { ...meta, make: 'samsung', model: 'SM-TEST1' }));

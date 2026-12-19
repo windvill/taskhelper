@@ -1,5 +1,5 @@
 // 오프라인 지원: 앱 파일은 캐시해 두고, 새 버전이 있으면 다음 실행 때 반영.
-const CACHE = 'fd-v19';
+const CACHE = 'fd-v20';
 const FILES = ['./', 'index.html', 'css/app.css', 'js/app.js', 'js/store.js', 'js/rates.js', 'js/contact.js', 'js/plan.js', 'js/load.js', 'js/scanner.js', 'js/photo.js', 'js/photodb.js', 'js/camera.js', 'js/exif.js', 'js/sync.js', 'js/cloud.js', 'js/xlsx.js', 'js/settle.js', 'js/route.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png'];
 
 self.addEventListener('install', e => {
