@@ -705,13 +705,31 @@ async function ocr(files) {
   ocrBusy = false;
 }
 
+// Claude 채팅에 목록 사진과 같이 보낼 부탁 글. 답이 이 칸 이름 그대로 오면 parseListText가 그대로 나눈다.
+const LIST_ASK = `첨부한 사전배송목록 사진을 읽어서, 건마다 아래 칸 이름 그대로 한 줄씩 적어 줘.
+건 사이엔 빈 줄 하나. 설명·표·굵은 글씨·번호 없이 글만.
+
+고객명:
+주소:
+연락처:
+상품명: (한 건에 여러 개면 / 로 이어서)
+수량:
+운송장번호: (여러 개면 쉼표로)
+주문번호:
+배송시간:
+비고:
+
+사진에 없는 칸은 비워 둬. 운송장번호·연락처 숫자는 사진과 한 자리씩 다시 맞춰 보고, 안 보이는 글자는 추측하지 말고 ?로 적어 줘.`;
+
 // 사전배송목록 글자 붙여넣기 (무료): 갤러리 사진 → 글자 추출(T 버튼)·구글 렌즈 텍스트 복사 → 여기 붙여넣기
 function pasteBox(text = '') {
   S.review = null;
   $('#review').innerHTML = `<div class="rv card"><b>사전배송목록 글자 붙여넣기</b>
     <p class="addr">갤러리에서 목록 사진을 열고 <b>T(글자 추출)</b> 버튼 → 전체 선택 → <b>공유 → 배송정산</b>을 고르면 바로 여기로 와요 (또는 복사 후 붙여넣기). 여러 장이면 이어서 붙여넣어도 돼요. 넣기 전에 확인 화면이 나와요.</p>
+    <p class="addr"><b>Claude 채팅으로 읽을 때:</b> [부탁 글 복사] → Claude 채팅에 붙여넣고 목록 사진 첨부 → 받은 답을 복사(또는 공유 → 배송정산)해서 여기에.</p>
     <textarea id="plTxt" class="cpout" rows="8" placeholder="여기를 길게 눌러 붙여넣기"></textarea>
-    <div class="row"><button class="btn main" id="plGo">나눠 보기</button><button class="btn" id="plClip">복사한 글 가져오기</button><button class="btn" id="plNo">닫기</button></div></div>`;
+    <div class="row"><button class="btn main" id="plGo">나눠 보기</button><button class="btn" id="plClip">복사한 글 가져오기</button></div>
+    <div class="row"><button class="btn" id="plAsk">Claude 부탁 글 복사</button><button class="btn" id="plNo">닫기</button></div></div>`;
   const go = () => {
     const rows = parseListText($('#plTxt').value);
     if (!rows.length) return toast('나눌 수 있는 건을 못 찾았어요');
@@ -722,6 +740,10 @@ function pasteBox(text = '') {
   $('#plClip').onclick = async () => {
     try { const t = await navigator.clipboard.readText(); if (!t.trim()) return toast('복사한 글이 없어요'); $('#plTxt').value = t; go(); }
     catch { toast('칸을 길게 눌러 붙여넣기 해 주세요'); $('#plTxt').focus(); }
+  };
+  $('#plAsk').onclick = async () => {
+    try { await navigator.clipboard.writeText(LIST_ASK); toast('복사했어요 — Claude 채팅에 붙여넣고 목록 사진을 첨부하세요'); }
+    catch { $('#plTxt').value = LIST_ASK; $('#plTxt').select(); toast('칸의 글을 길게 눌러 복사해 주세요'); }
   };
   $('#plNo').onclick = () => { $('#review').innerHTML = ''; };
   if (text) { $('#plTxt').value = text; go(); } else $('#plTxt').focus();

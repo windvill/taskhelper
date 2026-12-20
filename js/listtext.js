@@ -26,7 +26,7 @@ const RE = {
   addr2: /\d+\s*동\s*\d+\s*호|아파트|빌라|오피스텔|번지/,
   name: /^[가-힣*＊○]{2,5}(?:\s*(?:님|고객님))?$/,
   memo: /요청|주의|부재|경비실|문\s*앞|연락\s*후|전화\s*후|사다리|엘리베이터|엘베|계단|분리|회수|철거|수거/,
-  seq: /^\s*(?:no\.?\s*)?\d{1,3}\s*[.)]?\s*$/i,
+  seq: /^\s*(?:no\.?\s*)?\d{1,3}\s*(?:[.)]|번째|번|건)?\s*$/i,
 };
 
 const digits = s => String(s).replace(/\D/g, '');
@@ -82,7 +82,7 @@ function fill(lines) {
       const [k, v] = L;
       if (k === 'q') o.q = +digits(v) || 1;
       else if (k === 'fl') o.fl = +digits(v) || '';
-      else if (k === 'w') add(o, 'w', (v.match(RE.w) || [v]).map(digits).join(', '));
+      else if (k === 'w') add(o, 'w', /\?/.test(v) ? v.replace(/\s+/g, '') : (v.match(RE.w) || [v]).map(digits).join(', ')); // ? = 안 보인 글자, 확인 화면에서 고치게 그대로 둠
       else if (k === 'ph') add(o, 'ph', (v.match(RE.ph) || [v]).join(', '));
       else add(o, k, v);
       continue;
@@ -124,9 +124,22 @@ function fill(lines) {
 //  - 표 칸 구분(| 또는 공백 3칸 이상)은 줄로 나눔
 //  - "가 짜 시 테 스 트" 처럼 한 글자씩 띄어 읽힌 건 붙임
 //  - "1. 9:30-10:30" 처럼 번호가 붙은 줄은 번호 줄 + 나머지로
+// Claude 채팅 등에서 복사한 글의 마크다운 꾸밈 떼기: ``` 줄·--- 줄·표 구분 줄은 버리고(null),
+// 머리글 #, 줄 앞 글머리표(- • · 또는 "* "), **굵게**·__굵게__·`코드` 표시는 지운다.
+// 가려진 이름의 *(김*수)는 그대로 둔다 (** 두 개 또는 "* " 글머리표만 지움).
+export function stripMd(line) {
+  if (/^\s*(?:```|~~~)/.test(line) || /^\s*(?:[-=_*]\s*){3,}$/.test(line) || /^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)*\|?\s*$/.test(line)) return null;
+  return line
+    .replace(/^\s*#{1,6}\s+/, '')
+    .replace(/^\s*(?:[-•·▪◦]|\*(?=\s))\s+/, '')
+    .replace(/\*\*|__|`/g, '')
+    .replace(/^\s*>\s?/, '');
+}
+
 export function cleanLines(text) {
   const out = [];
   for (let line of String(text || '').replace(/\r/g, '').split('\n')) {
+    line = stripMd(line); if (line === null) continue;
     line = line.replace(/[｜¦]/g, '|').replace(/(^|\s)ㅣ(?=\s|[가-힣*])/g, '$1|'); // 글자 인식이 표 선을 'ㅣ'로 읽음
     for (let cell of line.split(/\s*\|\s*|\s{3,}/)) {
       cell = cell.trim();
@@ -154,7 +167,11 @@ export function parseListText(text) {
   const firstLabel = lab.find(Boolean)?.[0];
   const labelCount = lab.filter(Boolean).length;
   if (firstLabel && labelCount >= 2 && lab.filter(x => x && x[0] === firstLabel).length >= 1) {
-    lines.forEach((s, i) => { if ((lab[i] && lab[i][0] === firstLabel && cur.some(l => labeled(l)?.[0] === firstLabel)) || kinds[i] === 'seq') push(); cur.push(s); });
+    // 첫 칸 이름 앞의 안내 문장("사진에서 3건 읽었어요")은 버리고, 맨 끝의 "…요." "…니다." 문장도 버린다
+    const first = lab.findIndex(Boolean);
+    let last = lines.length - 1;
+    while (last > first && !lab[last] && /(?:요|니다)[.!]\s*$/.test(lines[last])) last--;
+    lines.forEach((s, i) => { if (i < first && kinds[i] !== 'seq') return; if (i > last) return; if ((lab[i] && lab[i][0] === firstLabel && cur.some(l => labeled(l)?.[0] === firstLabel)) || kinds[i] === 'seq') push(); cur.push(s); });
     push();
   } else if (seqStarts(lines, kinds).size >= 2) {
     // 번호(1. 2. 3.)가 차례로 있으면 번호로만 나눈다 (운송장 뒤에 오는 비고도 같은 건에).
