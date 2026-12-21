@@ -1,4 +1,4 @@
-import { load, save, uid, importJSON, exportJSON } from './store.js';
+import { load, save, uid, importPreview, applyImport, exportJSON } from './store.js';
 import { calc } from './rates.js';
 import { groupKey, boxes, loaded, sortByTime, daySummary, toggleCs, monthCal, SHEET_HEAD, sheetRows } from './plan.js';
 import { matchCode, scanBox, notLoaded } from './load.js';
@@ -1173,10 +1173,54 @@ function renderRate() {
   $('#addPreset').onclick = () => { D.presets.push({ n: '새 제품', fee: 0 }); commit(); };
   $('#exp').onclick = () => download(`배송정산_백업_${today()}.json`, exportJSON(D), 'application/json');
   $('#imp').onchange = async e => {
-    const f = e.target.files[0]; if (!f) return;
-    try { const n = importJSON(D, await f.text()); commit(); toast(n + '건 가져옴'); }
-    catch { toast('JSON 파일을 읽지 못했어요'); }
+    const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    let pv;
+    try { pv = importPreview(D, await f.text()); }
+    catch { return toast('JSON 파일을 읽지 못했어요'); }
+    askImport(pv, f.name);
   };
+}
+
+// 가져오기 확인 창: 새 건 / 기록장과 다른 건(고를 때만 바꿈) / 앱에만 있는 건(그대로). 지우는 건 없음.
+const FIELD = { d: '날짜', t: '시간', o: '순서', c: '이름', a: '주소', ph: '전화', p: '제품', q: '수량', fee: '설치비', fl: '층', lq: '양중', la: '양중비',
+  sq: '쇼파 내림', bq: '침대 내림', mq: '매트 내림', da: '내림비', aq: '조립', aa: '조립비', w: '운송장', on: '주문번호', m: '메모', cs: '연락', st: '상태', rid: '기록 연결', pics: '사진' };
+const ST = { todo: '예정', done: '완료', skip: '미배송' };
+function fval(k, v) {
+  if (v === undefined || v === null || v === '') return '빈칸';
+  if (k === 'st') return ST[v] || v;
+  if (k === 'pics') return Array.isArray(v) ? v.length + '장' : '?';
+  if (['fee', 'la', 'da', 'aa'].includes(k)) return won(+v);
+  if (k === 'lq') return +v ? '있음' : '없음';
+  const t = typeof v === 'object' ? JSON.stringify(v) : String(v);
+  return t.length > 18 ? t.slice(0, 17) + '…' : t;
+}
+function askImport(pv, name) {
+  const f = $('#dlgForm'), dlg = $('#dlg');
+  const cnt = (list, k) => list.filter(x => x.kind === k).length;
+  const fresh = !D.items.length && !D.plans.length;
+  const shown = pv.changed.slice(0, 30);
+  const row = c => {
+    const x = c.cur;
+    const fs = c.fields.map(k => `<li><b>${FIELD[k] || k}</b> ${esc(fval(k, c.cur[k]))} → ${esc(fval(k, c.x[k]))}</li>`).join('');
+    return `<div class="card"><span class="addr">${c.kind === 'items' ? '기록' : '예정'} · ${esc(x.d || '')} · ${esc(x.c || '')} ${esc(x.p || '')}</span><ul class="imd">${fs}</ul></div>`;
+  };
+  f.innerHTML = `<div class="lift"><h3>가져오기 — ${esc(name)}</h3>
+    <p>${pv.proto ? '기록장(아티팩트) 데이터' : '앱 백업'} · 지우는 건 없어요</p>
+    <p><b>새로 넣을 건 ${pv.add.length}건</b> (기록 ${cnt(pv.add, 'items')} · 예정 ${cnt(pv.add, 'plans')})<br>
+    이미 같은 건 ${pv.same}건 · 앱에만 있는 건 ${pv.onlyApp}건 (그대로 둠)</p>
+    ${pv.changed.length ? `<p><b>앱과 내용이 다른 건 ${pv.changed.length}건</b> — 앱 값 → 가져올 파일 값</p>
+      <div class="imlist">${shown.map(row).join('')}${pv.changed.length > shown.length ? `<p class="addr">… 외 ${pv.changed.length - shown.length}건</p>` : ''}</div>
+      <label class="check"><input type="checkbox" id="imUpd"> 다른 ${pv.changed.length}건을 파일 내용으로 바꾸기 (앱에서 고친 게 있으면 덮어써져요)</label>` : ''}
+    <label class="check"><input type="checkbox" id="imSet" ${fresh ? 'checked' : ''}> 단가표·자주 하는 제품도 파일 것으로${fresh ? '' : ' (지금 앱 단가가 바뀌어요)'}</label>
+  </div><div class="row"><button class="btn" value="cancel" style="flex:1">취소</button><button class="btn main" value="go" style="flex:2">가져오기</button></div>`;
+  dlg.onclose = () => {
+    if (dlg.returnValue !== 'go') return;
+    const update = !!$('#imUpd')?.checked, settings = !!$('#imSet')?.checked;
+    const r = applyImport(D, pv, { update, settings });
+    commit();
+    toast(`${r.added}건 넣음${r.updated ? ` · ${r.updated}건 바꿈` : ''}`);
+  };
+  dlg.returnValue = ''; dlg.showModal();
 }
 
 // ---------- 달력 ----------

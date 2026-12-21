@@ -199,3 +199,6 @@ a.chip{text-decoration:none;color:var(--ink)}
 .th.pick{outline:3px solid var(--blue);outline-offset:-3px}
 .th .ck{position:absolute;top:4px;right:4px;width:24px;height:24px;border-radius:50%;border:2px solid #fff;background:rgba(0,0,0,.35);color:#fff;font-size:15px;line-height:20px;text-align:center}
 .th.pick .ck{background:var(--blue)}
+.imlist{max-height:40vh;overflow:auto;margin:6px 0}
+.imlist .card{display:block;padding:8px 10px}
+.imd{margin:4px 0 0;padding-left:18px;font-size:14px}
