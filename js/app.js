@@ -4,7 +4,8 @@ import { groupKey, boxes, loaded, sortByTime, daySummary, toggleCs, monthCal, SH
 import { matchCode, scanBox, notLoaded } from './load.js';
 import { startScanner, beep } from './scanner.js';
 import { KINDS, kindLabel, fmtTime, fmtGps, gpsOk, photoName, defaultKind, photoSummary } from './photo.js';
-import { putPhoto, delPhoto, photosOf, photoCounts, storageInfo, askPersist } from './photodb.js';
+import { putPhoto, delPhoto, photosOf, photoCounts, storageInfo, askPersist, allPhotos } from './photodb.js';
+import { packToPhotos, b64ToBytes } from './photopack.js';
 import { blobWithExif } from './exif.js';
 import { parseListText } from './listtext.js';
 import { readPhotos } from './ocrlocal.js';
@@ -127,7 +128,7 @@ function renderPlan() {
       const bxn = boxes(p), lb = loaded(p), rec = p.st === 'done' && p.rid && D.items.find(i => i.id === p.rid);
       h += `<div class="prod" data-id="${p.id}">
         <div class="ch"><div class="sp"><b>${esc(p.p) || '(제품명 없음)'}</b> ×${p.q || 1}
-          <div class="meta">운송장 ${esc(p.w) || '-'}${p.on ? ` · 주문 ${esc(p.on)}` : ''}${p.pics?.length ? ` · 기록장 사진 ${p.pics.length}장` : ''}</div>
+          <div class="meta">운송장 ${esc(p.w) || '-'}${p.on ? ` · 주문 ${esc(p.on)}` : ''}${p.pics?.length && !S.pc[p.id] ? ` · 기록장 사진 ${p.pics.length}장(앱에 아직 없음)` : ''}</div>
           ${p.on ? '' : '<button class="need" data-act="edit">+ 주문번호 입력</button>'}</div>
           ${D.prefs.photoBtn === 1 ? `<button class="btn sm pbtn ${S.pc[p.id] ? 'has' : ''}" data-act="photo" aria-label="사진">📷${S.pc[p.id] ? ' ' + S.pc[p.id] : ''}</button>` : ''}<button class="btn sm" data-act="edit">수정</button></div>
         ${p.st === 'done' || p.st === 'skip' ? '' : `<div class="chips">${Array.from({ length: bxn }, (_, i) => `<button class="chip ${i < lb ? 'ok' : ''}" data-act="box" data-i="${i}">박스 ${i + 1}/${bxn} · ${i < lb ? '상차 ✓' : '상차 전'}</button>`).join('')}</div>`}
@@ -1211,6 +1212,7 @@ function askImport(pv, name) {
     ${pv.changed.length ? `<p><b>앱과 내용이 다른 건 ${pv.changed.length}건</b> — 앱 값 → 가져올 파일 값</p>
       <div class="imlist">${shown.map(row).join('')}${pv.changed.length > shown.length ? `<p class="addr">… 외 ${pv.changed.length - shown.length}건</p>` : ''}</div>
       <label class="check"><input type="checkbox" id="imUpd"> 다른 ${pv.changed.length}건을 파일 내용으로 바꾸기 (앱에서 고친 게 있으면 덮어써져요)</label>` : ''}
+    ${pv.photos?.length ? `<p><b>기록장 사진 ${pv.photos.length}장</b> — 그 건에 붙여 이 휴대폰에 넣어요 (이미 있는 사진은 건너뜀)${cloud.state === 'in' ? ', 클라우드에도 올라가요' : ''}</p>` : ''}
     <label class="check"><input type="checkbox" id="imSet" ${fresh ? 'checked' : ''}> 단가표·자주 하는 제품도 파일 것으로${fresh ? '' : ' (지금 앱 단가가 바뀌어요)'}</label>
   </div><div class="row"><button class="btn" value="cancel" style="flex:1">취소</button><button class="btn main" value="go" style="flex:2">가져오기</button></div>`;
   dlg.onclose = () => {
@@ -1218,9 +1220,25 @@ function askImport(pv, name) {
     const update = !!$('#imUpd')?.checked, settings = !!$('#imSet')?.checked;
     const r = applyImport(D, pv, { update, settings });
     commit();
-    toast(`${r.added}건 넣음${r.updated ? ` · ${r.updated}건 바꿈` : ''}`);
+    const msg = `${r.added}건 넣음${r.updated ? ` · ${r.updated}건 바꿈` : ''}`;
+    if (!pv.photos?.length) return toast(msg);
+    importPackPhotos(pv.photos).then(n => toast(msg + n)).catch(() => toast(msg + ' · 사진은 못 넣었어요 (저장 공간 확인)'));
   };
   dlg.returnValue = ''; dlg.showModal();
+}
+
+// 기록장 사진 넣기 (가져오기 파일의 fdPhotos). 돌려주는 값은 알림 뒤에 붙일 글.
+async function importPackPhotos(photos) {
+  const have = new Set((await allPhotos()).map(p => p.id));
+  const { list, noPlan, bad, dup } = packToPhotos(photos, D.plans, have);
+  let n = 0;
+  for (const { b64, mime, ...ph } of list) {
+    await putPhoto({ ...ph, blob: new Blob([b64ToBytes(b64)], { type: mime }) });
+    n++;
+  }
+  if (n) { askPersist(); syncSoon(1000); await refreshCounts(); }
+  const skip = [dup && `이미 있음 ${dup}`, noPlan && `건 없음 ${noPlan}`, bad && `못 읽음 ${bad}`].filter(Boolean).join(' · ');
+  return ` · 사진 ${n}장${skip ? ` (${skip})` : ''}${n && D.prefs.photoBtn !== 1 ? ' — 설정 › 사진 버튼 켜면 보여요' : ''}`;
 }
 
 // ---------- 달력 ----------

@@ -1,6 +1,7 @@
 // 저장소: 휴대폰 안(localStorage)에 저장. 3단계에서 Supabase로 바꿀 자리.
 import { DEFAULT_RATES, DEFAULT_PRESETS } from './rates.js';
 import { stable } from './sync.js';
+import { splitPack } from './photopack.js';
 
 const KEY = 'fd-app-v1';
 
@@ -78,10 +79,13 @@ function diffFields(cur, src, kind) {
 // add: 앱에 없는 건 / changed: 같은 id인데 기록장 쪽 내용이 다른 건 / same: 같은 건 / onlyApp: 앱에만 있는 건(그대로 둠, 안 지움)
 export function importPreview(D, text) {
   let src = typeof text === 'string' ? JSON.parse(text) : text;
+  // 기록장 "앱으로 옮기기" 파일엔 사진 본문(fdPhotos)이 붙어 있다 → 떼어 두고 사진은 따로 넣음
+  const { data, photos } = splitPack(src);
+  src = data;
   if (!src || typeof src !== 'object' || (!Array.isArray(src.items) && !Array.isArray(src.plans))) throw new Error('형식이 아님');
   const proto = isProto(src);
   if (proto) src = fromProto(src);
-  const pv = { src, proto, add: [], changed: [], same: 0, onlyApp: 0 };
+  const pv = { src, proto, photos, add: [], changed: [], same: 0, onlyApp: 0 };
   for (const kind of ['items', 'plans']) {
     const have = new Map(D[kind].map(x => [String(x.id), x]));
     const seen = new Set();
